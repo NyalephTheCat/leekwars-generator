@@ -27,3 +27,22 @@ fn setup_of_every_fight_type() {
         }
     }
 }
+
+/// Weapons, chips and summon templates of the game data (other tables emptied), from the
+/// 2026-12-06 snapshot; see `docs/replay.md`.
+const GAME_DATA: &[u8] = include_bytes!("fixtures/game-data.json");
+
+#[test]
+fn every_random_map_fixture_replays_exactly() {
+    let data = leekwars_data::GameData::from_json(GAME_DATA).unwrap();
+    let catalog = std::sync::Arc::new(leekwars_engine::catalog::Catalog::new(&data));
+    for (name, json) in FIXTURES {
+        if *name == "boss" {
+            continue;
+        }
+        let record = FightRecord::from_json(json.as_bytes()).unwrap();
+        if let Err(e) = leekwars_replay::replay(&record, catalog.clone()) {
+            panic!("{name}: {e}");
+        }
+    }
+}

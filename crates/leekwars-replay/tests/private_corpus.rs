@@ -45,3 +45,94 @@ fn setup_matches_every_random_map_fight() {
     }
     assert!(failures.is_empty(), "{} divergences", failures.len());
 }
+
+fn catalog() -> Option<std::sync::Arc<leekwars_engine::catalog::Catalog>> {
+    let root = std::env::var_os("LEEKWARS_PRIVATE")?;
+    let snapshot =
+        leekwars_data::snapshot::SnapshotDir::latest(&PathBuf::from(root).join("data/game"))
+            .ok()??;
+    let data = snapshot.game_data().ok()?;
+    Some(std::sync::Arc::new(leekwars_engine::catalog::Catalog::new(
+        &data,
+    )))
+}
+
+/// Replays every fight of a type and groups the divergences by their first differing action.
+fn replay_type(
+    fight_type: leekwars_data::FightType,
+) -> (usize, usize, BTreeMap<String, usize>, Vec<String>) {
+    let (Some(corpus), Some(catalog)) = (corpus(), catalog()) else {
+        return (0, 0, BTreeMap::new(), Vec::new());
+    };
+    let (mut total, mut ok) = (0, 0);
+    let mut kinds: BTreeMap<String, usize> = BTreeMap::new();
+    let mut examples = Vec::new();
+    for record in corpus.records().unwrap() {
+        let record: FightRecord = record.unwrap();
+        if record.fight_type != fight_type {
+            continue;
+        }
+        total += 1;
+        match leekwars_replay::replay(&record, catalog.clone()) {
+            Ok(_) => ok += 1,
+            Err(e) => {
+                let kind = match &e {
+                    Divergence::Action(m) => {
+                        let code = |s: &Option<String>| {
+                            s.as_deref()
+                                .and_then(|s| s.trim_start_matches('[').split([',', ']']).next())
+                                .unwrap_or("end")
+                                .to_owned()
+                        };
+                        format!("log {} vs engine {}", code(&m.expected), code(&m.actual))
+                    }
+                    other => other.to_string(),
+                };
+                if examples.len() < 12 {
+                    examples.push(format!("fight {}: {e}", record.id));
+                }
+                *kinds.entry(kind).or_default() += 1;
+            }
+        }
+    }
+    (total, ok, kinds, examples)
+}
+
+#[test]
+fn replay_solo_fights() {
+    let (total, ok, kinds, examples) = replay_type(leekwars_data::FightType::Solo);
+    eprintln!("solo: {ok}/{total} replay exactly");
+    let mut kinds: Vec<_> = kinds.into_iter().collect();
+    kinds.sort_by_key(|k| std::cmp::Reverse(k.1));
+    for (kind, n) in kinds.iter().take(15) {
+        eprintln!("  {n:5}  {kind}");
+    }
+    for e in &examples {
+        eprintln!("{e}");
+    }
+}
+
+#[test]
+fn replay_other_fight_types() {
+    use leekwars_data::FightType as F;
+    for fight_type in [
+        F::Farmer,
+        F::Team,
+        F::BattleRoyale,
+        F::Boss,
+        F::War,
+        F::ChestHunt,
+        F::Colossus,
+    ] {
+        let (total, ok, kinds, examples) = replay_type(fight_type);
+        eprintln!("{fight_type:?}: {ok}/{total} replay exactly");
+        let mut kinds: Vec<_> = kinds.into_iter().collect();
+        kinds.sort_by_key(|k| std::cmp::Reverse(k.1));
+        for (kind, n) in kinds.iter().take(6) {
+            eprintln!("  {n:5}  {kind}");
+        }
+        for e in examples.iter().take(3) {
+            eprintln!("  {e}");
+        }
+    }
+}

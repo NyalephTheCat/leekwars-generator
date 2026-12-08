@@ -16,8 +16,9 @@ Built as a vertical slice: solo first, exact end to end, then the other fight ty
 | Step | Content | Checked by |
 |---|---|---|
 | 1 ✅ | RNG, grid, map generation and placement, start order | setup of 2,692 / 2,692 random-map fights |
-| 2 | Entities and turns, moves, weapons, chips, damage and effects | solo fights, action by action |
-| 3 | Summons, deaths, end of fight | solo fights to the end |
-| 4 | Farmer, team, battle royale | those fights to the end |
-| 5 | Boss (fixed maps, mobs), war, chest hunt, colossus | those fights to the end |
-| 6 | Java oracle, Fast profile, benchmarks | scenarios, throughput |
+| 2 ✅ | Entities, turns, moves, weapons, chips, every effect type, summons, plants, deaths, resurrection, end of fight, every random-map fight type | 2,689 / 2,692 fights replayed action by action |
+| 3 | Remaining divergences (3), boss fights (fixed maps, mobs) | full corpus |
+| 4 | AI interface for native controllers, LeekScript binding (with the toolchain) | — |
+| 5 | Java oracle, Fast profile, benchmarks | scenarios, throughput |
+
+The rules the engine implements are specified in [`docs/rules/`](https://github.com/NyalephTheCat/leekwars-generator/tree/main/docs/rules) (attacks, effects, turns), written clean-room from the official generator's behaviour with source citations.

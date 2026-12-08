@@ -6,12 +6,13 @@ described in [leekwars-dev](https://github.com/NyalephTheCat/leekwars-dev).
 
 | Crate | What it does | WASM |
 |---|---|---|
-| [`leekwars-engine`](crates/leekwars-engine) | Fight RNG, map geometry, map generation and placement, start order (more to come: turns, moves, weapons, chips, effects, summons) | yes |
+| [`leekwars-engine`](crates/leekwars-engine) | The fight engine: RNG, map generation, geometry (ranges, line of sight, areas, paths), entities, every effect type, turns, summons, plants, resurrection, every fight type | yes |
 | [`leekwars-replay`](crates/leekwars-replay) | Replays real fight records through the engine and reports the first divergence | — |
 
-**Status (P1, step 1):** from the seed alone, the engine regenerates the obstacles, every
-start cell, the map theme and the start order of **all 2,692 random-map fights** of our corpus
-(solo, farmer, team, battle royale, war, chest hunt, colossus). Fixed maps (bosses) come later.
+**Status (P1, step 2):** fed the AI decisions of real fights, the engine reproduces their
+action logs exactly — every random draw, critical hit, damage, effect, death and plant
+awakening — for **2,689 of 2,692 random-map fights** of our corpus (solo, farmer, team, battle
+royale, war, chest hunt, colossus). Boss fights (fixed maps) come next.
 
 ```sh
 just check          # fmt, clippy, tests, wasm32 build, docs, deny

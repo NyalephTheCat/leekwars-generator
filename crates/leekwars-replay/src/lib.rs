@@ -5,6 +5,8 @@
 //! engine decides on its own matches. The checks grow with the engine:
 //!
 //! 1. [`check_setup`]: map generation, initial cells, map theme and start order from the seed.
+//! 2. [`replay`]: the whole fight; the engine plays every turn, the log provides each AI's
+//!    decisions, and every action the engine logs is compared with the record.
 //!
 //! Unofficial: not affiliated with Leek Wars.
 
@@ -17,6 +19,10 @@ use leekwars_engine::rng::FightRng;
 use leekwars_engine::start_order::{self, Contender};
 use leekwars_fightlog::{Entity, FightRecord};
 use thiserror::Error;
+
+mod fight;
+
+pub use fight::{ActionMismatch, ReplayReport, fight_spec, replay};
 
 /// Why a replay stopped.
 #[derive(Clone, Debug, Error, PartialEq, Eq)]
@@ -49,6 +55,12 @@ pub enum Divergence {
         /// Generated theme.
         actual: i32,
     },
+    /// The engine refused a logged decision, or the log holds something it cannot feed.
+    #[error("refused: {0}")]
+    Refused(String),
+    /// The engine logged a different action.
+    #[error("{0}")]
+    Action(ActionMismatch),
     /// Different start order.
     #[error("start order {actual:?}, log says {expected:?}")]
     StartOrder {
