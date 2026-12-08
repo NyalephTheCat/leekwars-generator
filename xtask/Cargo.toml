@@ -10,8 +10,10 @@ publish = false
 [dependencies]
 leekwars-engine.workspace = true
 leekwars-replay.workspace = true
+leekwars-controller.workspace = true
+leekwars-ls.workspace = true
 leekwars-data = { workspace = true, features = ["fs"] }
-leekwars-fightlog.workspace = true
+leekwars-fightlog = { workspace = true, features = ["corpus"] }
 anyhow = "1"
 clap = { version = "4", features = ["derive"] }
 serde = { version = "1", features = ["derive"] }

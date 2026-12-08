@@ -289,6 +289,62 @@ impl Fight<'_> {
             < 2
     }
 
+    /// The winner once the fight is over (turns spec §6.2): an engine team, −1 for a draw, −2
+    /// for a chest hunt where every surviving player wins. Summons are left out, as the
+    /// reference removes them before computing it.
+    pub fn compute_winner(&self, draw_check_life: bool) -> i32 {
+        let alive = |team: usize| {
+            let members = || {
+                self.teams[team]
+                    .members
+                    .iter()
+                    .map(|&m| self.entity(m))
+                    .filter(|e| !e.summon)
+            };
+            !members().any(|e| e.kind == EntityType::Turret && !e.is_alive())
+                && members().any(|e| e.kind != EntityType::Turret && e.is_alive())
+        };
+        let chest = |team: usize| {
+            self.teams[team]
+                .members
+                .iter()
+                .any(|&m| self.entity(m).kind == EntityType::Chest)
+        };
+        let teams = 0..self.teams.len();
+        if self.fight_type == FightType::ChestHunt {
+            return if teams.clone().any(|t| chest(t) && alive(t)) {
+                -1
+            } else {
+                -2
+            };
+        }
+        let winners: Vec<usize> = teams.clone().filter(|&t| !chest(t) && alive(t)).collect();
+        if winners.len() == 1 {
+            return winners[0] as i32;
+        }
+        if !draw_check_life {
+            return -1;
+        }
+        let life = |team: usize| -> i64 {
+            self.teams[team]
+                .members
+                .iter()
+                .map(|&m| self.entity(m))
+                .filter(|e| !e.summon && e.kind != EntityType::Turret)
+                .map(|e| i64::from(e.life.max(0)))
+                .sum()
+        };
+        let lives: Vec<i64> = teams.map(life).collect();
+        let Some(&best) = lives.iter().max() else {
+            return -1;
+        };
+        let mut best_teams = lives.iter().enumerate().filter(|&(_, &l)| l == best);
+        match (best_teams.next(), best_teams.next()) {
+            (Some((t, _)), None) => t as i32,
+            _ => -1,
+        }
+    }
+
     /// Current TP of an entity as logged by `END_TURN` (full, not remaining).
     pub fn full_tp(&self, id: EntityId) -> i32 {
         self.entity(id).stat(FightStat::Tp)

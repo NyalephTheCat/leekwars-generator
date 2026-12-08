@@ -142,6 +142,9 @@ pub struct Fight<'c> {
     /// Loot of chests (chest → loot object), supplied by the host.
     pub chest_loot: Vec<(EntityId, serde_json::Value)>,
     /// Moves made inside an effect (permutation) whose plant triggers run after the effect.
+    /// Cells closed by path searches so far (map-wide, never reset): LeekScript bills path
+    /// searches by its growth (attacks spec §11.2).
+    pub searched_cells: u64,
     pub(crate) deferred_moves: Vec<(EntityId, Option<crate::grid::CellId>, crate::grid::CellId)>,
     next_log_effect: i32,
 }
@@ -175,6 +178,7 @@ impl<'c> Fight<'c> {
             woken: Vec::new(),
             chest_loot: Vec::new(),
             deferred_moves: Vec::new(),
+            searched_cells: 0,
             next_log_effect: 0,
         }
     }

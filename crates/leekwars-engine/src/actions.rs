@@ -652,6 +652,7 @@ impl Fight<'_> {
             shows: 0,
             resurrections: 0,
             critical_summon: critical,
+            birth_turn: self.order.turn(),
         });
         self.teams[team].members.push(id);
         self.order.insert_after(owner, id);

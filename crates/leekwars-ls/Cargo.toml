@@ -1,0 +1,25 @@
+[package]
+name = "leekwars-ls"
+description = "The LeekScript controller of the Leek Wars fight engine: runs AIs with leekscript-rs over the fight-function catalogue, exactly like the official generator (unofficial)"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+authors.workspace = true
+keywords = ["leekwars", "leekscript", "ai"]
+categories = ["games", "simulation"]
+
+[dependencies]
+leekwars-engine.workspace = true
+leekwars-controller.workspace = true
+leekwars-data.workspace = true
+leekwars-fightlog.workspace = true
+leekscript-host.workspace = true
+leekscript-runtime.workspace = true
+leekscript-syntax.workspace = true
+leekscript-vm.workspace = true
+serde_json = "1"
+
+[lints]
+workspace = true

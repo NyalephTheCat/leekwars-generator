@@ -88,6 +88,8 @@ pub struct Entity {
     pub resurrections: i32,
     /// Summoned on a critical.
     pub critical_summon: bool,
+    /// Turn of creation (1 for the starting entities).
+    pub birth_turn: i32,
 }
 
 impl Entity {

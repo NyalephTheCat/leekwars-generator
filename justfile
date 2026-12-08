@@ -8,7 +8,7 @@ check:
     cargo fmt --all --check
     cargo clippy --workspace --all-targets --all-features -- -D warnings
     cargo test --workspace --all-features
-    cargo build --target wasm32-unknown-unknown -p leekwars-engine
+    cargo build --target wasm32-unknown-unknown -p leekwars-engine -p leekwars-controller -p leekwars-ls
     RUSTDOCFLAGS="-D warnings" cargo doc --workspace --no-deps --all-features
     cargo deny check
 

@@ -58,3 +58,46 @@ rule exercised by real fights. The official generator only runs LeekScript AIs, 
 scenario-level oracle comparison needs our LeekScript engine: the fetch-and-patch Java oracle
 is built with it (P2), not before.
 
+
+## G-009 — The fight-function catalogue is a WASM-clean crate of data and typed Rust · 2026-12-09
+
+`leekwars-controller` holds the 214 registered fight functions as data (name, category, fixed
+cost, overload signatures, version bounds — the generator registry's facts and the site list),
+the 462 fight constants, their export as a `leekscript-host` manifest (plain data, so the
+dependency is fine for WASM), and the functions themselves as typed Rust over `Fight`
+(`api::Api`): arguments already converted, results as Rust values, dynamic charges and console
+warnings through a `Meter`, plant awakenings through the engine `Controller` (one `Env` trait
+object for both). Native controllers and search call the same API as LeekScript.
+
+## G-010 — LeekScript AIs live outside the host, summons run on their summoner's instance · 2026-12-09
+
+`leekwars-ls` keeps one `leekscript_vm::Ai` per starting entity in slots of its state and takes
+the running one out of its slot; the host object handed to it borrows the fight and the rest of
+the state. Summon closures and plant awakenings run on the summoner's instance with "self"
+switched (`Ai::call`; inside one of the summoner's own actions, `HostVm::call`), each billed
+as the reference does. A self-kill during one's own use stops the run through an internal
+error that the controller reports silently.
+
+## G-011 — The controller takes over `debug*` for source positions · 2026-12-09
+
+The reference's farmer log stores the file and line of every console line and a LeekScript
+trace with every system entry. `leekscript-vm` gained per-frame line tracking (a `Line`
+statement marker, `Host::trace`/`source_position`, the trace of a fatal error in
+`TurnOutcome::trace` and `HostVm::take_error_trace`); the controller registers `debug`,
+`debugW`, `debugE`, `debugC` as host functions (same costs as the library's) to attach the
+position, and models the 500 000-character budget per farmer.
+
+## G-012 — Grading against the Java oracle: `oracle compare` with cached responses · 2026-12-09
+
+Every scenario runs once through the official generator (response cached by scenario text and
+upstream build) and through our engine; fight log, per-run operations, AI logs, registers and
+winner must agree. Sets: per-function probes, the validation AIs, verdant with realistic leeks
+(from the private corpus when present, else the replay fixtures), and the private AI only
+through `LEEKWARS_PRIVATE_AI` (never copied into the repository).
+
+## G-013 — Argument conversion follows the overload's declared types · 2026-12-09
+
+The generic call wrapper's behaviour (fight functions §13) is reproduced from the declared
+parameter types of the overload chosen by the argument count, not per function: `integer` →
+integer conversion, `integer?` → number or `null` else the result type's default, arrays →
+array or the default. Per-function quirks are then handled in the adapter.

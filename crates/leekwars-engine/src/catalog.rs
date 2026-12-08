@@ -56,6 +56,8 @@ pub struct Attack {
     pub item: i32,
     /// Template: what `USE_CHIP` and `SET_WEAPON` actions carry.
     pub template: i32,
+    /// Item name (as in the game data).
+    pub name: String,
     /// Item level.
     pub level: i32,
     /// TP cost.
@@ -165,6 +167,7 @@ impl Catalog {
                     kind: AttackKind::Weapon,
                     item,
                     template: i32::from(w.template),
+                    name: w.name.clone(),
                     level: i32::from(w.level),
                     cost: i32::from(w.cost),
                     min_range: w.range.min,
@@ -194,6 +197,7 @@ impl Catalog {
                     kind: AttackKind::Chip,
                     item: id,
                     template: i32::from(c.template),
+                    name: c.name.clone(),
                     level: i32::from(c.level),
                     cost: i32::from(c.cost),
                     min_range: c.range.min,
@@ -265,6 +269,16 @@ impl Catalog {
     /// A summon template.
     pub fn summon(&self, id: i32) -> Option<&SummonTemplate> {
         self.summons.get(id)
+    }
+
+    /// Every weapon, ascending item id.
+    pub fn weapons(&self) -> impl Iterator<Item = &Attack> + '_ {
+        self.weapons.0.iter().flatten()
+    }
+
+    /// Every chip, ascending chip id.
+    pub fn chips(&self) -> impl Iterator<Item = &Attack> + '_ {
+        self.chips.0.iter().flatten()
     }
 
     /// Chips with an initial cooldown, ascending chip id.

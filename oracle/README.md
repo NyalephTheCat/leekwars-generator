@@ -36,7 +36,16 @@ cargo xtask oracle run --input scenarios.jsonl --output results.jsonl [--jobs 4]
 cargo xtask oracle replay results.jsonl [--mismatches m.jsonl]   # grade our engine on them
 cargo xtask oracle validate [--per-type 25]                 # generate, run and grade the validation set
 cargo xtask oracle data-diff                                # upstream data/ vs our snapshot
+cargo xtask oracle scenarios probes|behaviour|verdant|private --output s.jsonl [--count N]
+cargo xtask oracle compare s.jsonl [--mismatches m.jsonl] [--only TEXT] [--refresh]
 ```
+
+`compare` plays each scenario through the oracle (responses cached under
+`oracle/build/cache`, keyed by scenario text and upstream build) and through our engine with the
+LeekScript controller (`leekwars-ls`), and compares the fight log, every AI run's operations,
+the AI logs, the registers and the winner (`ORACLE_DUMP=dir` writes both responses of each
+divergent scenario). The `private` set reads the private AI from `LEEKWARS_PRIVATE_AI`; its
+scenarios stay under `oracle/build/` (git-ignored).
 
 `fight`, `run` and `validate` also take `--data snapshot|upstream` (default `snapshot`, see
 below) and `--snapshot <dir>`. They build first if nothing is built and recompile the runner

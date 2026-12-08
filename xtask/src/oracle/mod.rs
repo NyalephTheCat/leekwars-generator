@@ -4,9 +4,12 @@
 //! `oracle/README.md`.
 
 mod build;
+mod compare;
 mod data;
 mod exec;
+mod ours;
 mod replay;
+mod scenarios;
 mod validate;
 
 use std::fs;
@@ -61,6 +64,35 @@ pub enum OracleCommand {
         /// Game data snapshot (default: latest under `$LEEKWARS_PRIVATE/data/game`).
         #[arg(long)]
         snapshot: Option<PathBuf>,
+    },
+    /// Play scenarios through the oracle (cached) and through our engine with the LeekScript
+    /// controller, and compare fight logs, AI operations, AI logs, registers and winners.
+    Compare {
+        /// Scenarios, one JSON object per line.
+        scenarios: PathBuf,
+        /// Write the divergences (JSON Lines) here.
+        #[arg(long)]
+        mismatches: Option<PathBuf>,
+        /// Ignore the oracle cache.
+        #[arg(long)]
+        refresh: bool,
+        /// Only the scenarios whose line contains this text.
+        #[arg(long)]
+        only: Option<String>,
+        #[command(flatten)]
+        exec: ExecArgs,
+    },
+    /// Write a scenario set (JSON Lines): `probes`, `behaviour`, `verdant`, or `private`
+    /// (`$LEEKWARS_PRIVATE_AI`: the private AI's folder, entry `main.ls`).
+    Scenarios {
+        /// The set.
+        set: String,
+        /// Output file.
+        #[arg(long)]
+        output: PathBuf,
+        /// Scenarios to generate (sets with random fights).
+        #[arg(long, default_value_t = 40)]
+        count: usize,
     },
     /// Generate the validation fights, run them through the oracle and replay them.
     Validate {
@@ -184,6 +216,35 @@ pub fn main(command: OracleCommand) -> Result<()> {
             Ok(())
         }
         OracleCommand::Validate { per_type, exec } => validate(&paths, per_type, &exec),
+        OracleCommand::Compare {
+            scenarios,
+            mismatches,
+            refresh,
+            only,
+            exec,
+        } => {
+            let catalog = catalog(&paths, exec.snapshot.as_deref())?;
+            let (report, divergences) = compare::compare_all(
+                &paths,
+                &scenarios,
+                &exec,
+                &catalog,
+                refresh,
+                only.as_deref(),
+            )?;
+            print!("{report}");
+            if let Some(path) = mismatches {
+                fs::write(&path, divergences)?;
+                println!("divergences -> {}", path.display());
+            }
+            Ok(())
+        }
+        OracleCommand::Scenarios { set, output, count } => {
+            let lines = scenarios::generate(&paths, &set, count)?;
+            write_lines(&output, &lines)?;
+            println!("{} scenarios -> {}", lines.len(), output.display());
+            Ok(())
+        }
     }
 }
 

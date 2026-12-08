@@ -775,7 +775,8 @@ Host-supplied values (not derivable from the fight log; a replayer must be given
     naming an existing entity with a cell (non-number elements skipped) — elements are
     **entity ids**, not cells;
   - missing/null/anything else: self's cell.
-  No dynamic charge (the list is not billed). `lineOfSight(c, c)` is true
+  **Oracle:** an array third argument is billed `C(n)` (n = its size) once both cells are valid
+  (an earlier reading said the list was free). `lineOfSight(c, c)` is true
   (`T:TestFightMapNatives.java:182-188`).
 - `getWeaponTargets([weapon,] cell)` (`WeaponClass.java:307-360`): one argument → held weapon
   and that cell; two arguments → `weapon` (item id) and `cell`, **except** that a null second
@@ -1227,6 +1228,47 @@ identical logs.
   depends on the exact charges of every call, including the searched-cell charges above.
 
 ---
+
+## 13. Corrections and precisions from the Java oracle
+
+Measured with `cargo xtask oracle compare` (probe AIs calling each function with a spread of
+arguments and logging `getOperations()` after each call; see [controllers](../controller.md)).
+These override the sections above where they disagree.
+
+- **Argument conversion** (§2.1), by the declared type of the overload chosen by the argument
+  count: `integer` → the language's integer conversion (`null` → 0, strings parsed and billed as
+  usual); `integer?` → a number (reals truncated) or `null`, anything else (string, boolean,
+  container) makes the call return its result type's default **without** any charge (`getLife("2")`
+  → `null`, `getSummons("2")` → `[]`, `canUseWeapon("abc")` → `false`); `Array<integer>?` /
+  `Array?` → `null` or an array, anything else → the default, silently (`getPathLength(0, 1, 0)`
+  → `null`, `getCellToUseWeapon(0, null, 0)` → `0`); `Array<integer>` / `Array` in v4+ given a
+  non-array → `WRONG_ARGUMENT_TYPE` logged as an **error** entry (type 8, `C(10 000)` checked)
+  with parameters `[1-based index, value, its type, "Array (V4+)"]`, then the default.
+- **Maps built by fight functions** (`getStats`, `getBulbStats`, `getRegisters`) pay the
+  map-insertion charge `U(3)` per entry (*operations* §3.5); arrays and sets pay nothing (v4).
+- **Lists read element by element** are billed `C(1)` per element: the list of
+  `moveTowardEntities`/`moveTowardCells`/`moveAwayFromEntities`/`moveAwayFromCells` (only when
+  the MP budget is > 0), and the cell list of `mark`/`markText`. `mark`/`markText` with a cell that
+  is neither a number nor an array (`null`, string, boolean, object) → `false`, no entry.
+- **Team messages** (§8): the payload is copied when sent (`sendTo`: once; `sendAll`: once per
+  receiver) and again for each message read by `getMessages`, each copy billed `C(cost)` with
+  cost = arrays and sets `1 + n`, maps `1 + 4n`, objects `2n`, plus their contents; scalars free.
+- **`sendNotification`**: `false` without a title, for a non-leek or farmer-less entity, or
+  after 50 notifications of the farmer in the fight; otherwise the title and the message are
+  rendered with the string conversion (billed like any rendering) and the call answers `true`
+  unless the cleaned title is empty.
+- **Host data seen by AIs**: `getTeamName` of an entity without a team is `""` (not `null`);
+  `getAIPath` starts at the farmer's root folder (`"/main.leek"`).
+- **Farmer-log entries of fight functions** (warnings `CHIP_NOT_EQUIPPED`… and the
+  `HELP_PAGE_LINK` "summons" entry) carry the LeekScript trace like language errors, and an
+  empty parameter list `[]` when they have no parameter; `CHIP_NOT_EQUIPPED` and
+  `WEAPON_NOT_EQUIPPED` carry `[id, item name]`, `ACTION_DENIED_IN_HOOK` `[function name]`.
+- **`setLoadout(x, changeStats)`** with a non-boolean second argument is a fatal
+  `IMPOSSIBLE_CAST` `[value, "boolean"]`.
+- **Open (language side, not fight functions):** rendering a container to a string (debug,
+  `string()`, concatenation) costs one more operation per 64 characters of output in the
+  reference than in `leekscript-rs`; this is the only cause of the remaining probe divergences
+  on list-returning functions (`getAllWeapons`, `getObstacles`, `getCellsToUse*`…).
 
 ## Open points
 

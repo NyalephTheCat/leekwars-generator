@@ -1,0 +1,27 @@
+//! The LeekScript controller of the fight engine (unofficial, clean-room): runs the entities'
+//! LeekScript AIs with `leekscript-vm` over the fight-function catalogue of
+//! `leekwars-controller`, the way the official generator does (`docs/rules/ai.md`).
+//!
+//! - [`compile`]: one compilation per distinct AI of a fight (a farmer's files, an entry file,
+//!   a version), includes resolved in the farmer's files;
+//! - [`run_fight`]: the whole fight — AIs built and seeded in fid order, `beforeFight()`
+//!   hooks, the turns (each entity's AI, summons' closures on their summoner's AI, plant
+//!   awakenings mid-action), the winner, `afterFight()` hooks, registers out;
+//! - the [`HostFunctions`](leekscript_vm::HostFunctions) adapter (module `host`) converts
+//!   LeekScript values to the catalogue's typed arguments and back, bills dynamic charges and
+//!   writes the farmer logs.
+//!
+//! Where AIs live: one [`leekscript_vm::Ai`] per starting entity with an AI, kept in the
+//! controller's state *outside* the host object handed to the running AI; the running AI is
+//! taken out of its slot for the duration of its run. A summon has no instance of its own:
+//! its closure runs on its summoner's instance with "self" switched to it.
+
+mod compile;
+mod convert;
+mod host;
+mod logs;
+mod runner;
+
+pub use compile::{AiSource, CompiledAi, compile, manifest};
+pub use logs::LogLine;
+pub use runner::{EntitySetup, FightOutput, FightSetup, run_fight};

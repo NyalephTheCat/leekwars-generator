@@ -1,0 +1,21 @@
+[package]
+name = "leekwars-controller"
+description = "The Leek Wars fight-function catalogue over leekwars-engine: queries and actions any AI controller can call, the fight constants, and their LeekScript host manifest (unofficial)"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+authors.workspace = true
+keywords = ["leekwars", "ai", "game"]
+categories = ["games", "simulation"]
+
+[dependencies]
+leekwars-engine.workspace = true
+leekwars-data.workspace = true
+leekwars-fightlog.workspace = true
+leekscript-host.workspace = true
+num_enum.workspace = true
+
+[lints]
+workspace = true

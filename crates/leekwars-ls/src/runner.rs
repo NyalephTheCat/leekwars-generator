@@ -1,0 +1,660 @@
+//! A whole fight with LeekScript AIs (AIs spec §2–§7).
+
+use std::collections::BTreeMap;
+use std::rc::Rc;
+
+use leekscript_runtime::{RuntimeError, Value};
+use leekscript_vm::{Ai, AiOptions, HostVm, TurnOutcome};
+use leekwars_controller::FightInfo;
+use leekwars_controller::api::{Mailbox, Phase, Registers, SayInbox, codes};
+use leekwars_engine::fight::Fight;
+use leekwars_engine::map::EntityId;
+use leekwars_engine::setup::FightSpec;
+use leekwars_engine::stat::FightStat;
+use leekwars_engine::turn::Controller;
+use leekwars_fightlog::Action;
+use serde_json::{Value as Json, json};
+
+use crate::compile::{AiSource, CompiledAi, compile};
+use crate::host::{ENTITY_DIED, LsHost};
+use crate::logs::{FarmerLogs, LogLine, kinds};
+
+/// A starting entity's controller data.
+#[derive(Clone, Debug, Default)]
+pub struct EntitySetup {
+    /// Its AI (`None`: no AI equipped).
+    pub ai: Option<AiSource>,
+    /// Owner of the AI files (the farmer whose files it runs).
+    pub ai_owner: i64,
+    /// Stored registers (`None`: the leek has none).
+    pub registers: Option<Vec<(String, String)>>,
+    /// The leek's real id (registers are saved under it).
+    pub leek_id: i64,
+}
+
+/// Everything a fight with LeekScript AIs needs.
+pub struct FightSetup<'c> {
+    /// The engine's fight.
+    pub spec: FightSpec<'c>,
+    /// Host data for the identity and information functions.
+    pub info: FightInfo,
+    /// Per starting entity (fid order).
+    pub entities: Vec<EntitySetup>,
+    /// Turn limit.
+    pub max_turns: i32,
+    /// Life tie-break for draws.
+    pub draw_check_life: bool,
+}
+
+/// What a fight produced.
+#[derive(Clone, Debug, Default)]
+pub struct FightOutput {
+    /// The fight log.
+    pub actions: Vec<Action>,
+    /// Farmer-log entries by writer fid: `[action index, type, …]`.
+    pub ai_logs: BTreeMap<i32, Vec<LogLine>>,
+    /// Every AI run: `[turn, fid, operations]`.
+    pub turn_ops: Vec<[i64; 3]>,
+    /// Registers saved at the end, by leek id.
+    pub registers: BTreeMap<i64, Vec<(String, String)>>,
+    /// Engine team of the winner, −1 draw, −2 chest-hunt survivors.
+    pub winner: i32,
+    /// Last turn announced.
+    pub duration: i32,
+}
+
+/// One starting entity's AI object.
+pub(crate) struct Slot {
+    /// The instance (taken out while it runs).
+    pub ai: Option<Ai>,
+    /// Compiled and not disabled.
+    pub valid: bool,
+    /// Operation limit per execution.
+    pub budget: i64,
+    /// "Self" of this AI object.
+    pub me: EntityId,
+    /// The plant trigger while an awakening runs on it.
+    pub trigger: Option<EntityId>,
+    /// The phase it runs in.
+    pub phase: Phase,
+    /// A `beforeFight()` hook ran: turn 1 continues its counter.
+    pub hook_ran: bool,
+}
+
+/// The controller's state for a fight.
+pub(crate) struct State {
+    pub info: Rc<FightInfo>,
+    /// AI objects by starting fid (`None`: no AI equipped).
+    pub slots: Vec<Option<Slot>>,
+    /// Summons' closures, by fid.
+    pub summon_fns: Vec<Option<Value>>,
+    /// The closure of the summon being created (attached as soon as it exists).
+    pub pending_summon: Option<Value>,
+    /// Heard `say`s.
+    pub says: SayInbox,
+    /// Team messages.
+    pub mail: Mailbox<Value>,
+    /// Registers by leek fid (loaded lazily).
+    pub registers: Vec<Option<Registers>>,
+    /// Stored registers, by leek fid.
+    pub stored: Vec<Option<Vec<(String, String)>>>,
+    /// Farmer logs.
+    pub logs: FarmerLogs,
+    /// AI runs.
+    pub turn_ops: Vec<[i64; 3]>,
+    /// AI objects executing, innermost last.
+    pub running: Vec<usize>,
+    /// Notifications sent, by farmer.
+    pub notifications: BTreeMap<i64, u32>,
+}
+
+impl State {
+    /// The registers of a leek (loaded on first use; `create`: a missing set becomes a new
+    /// empty one).
+    pub fn registers(&mut self, leek: usize, create: bool) -> Option<&mut Registers> {
+        if self.registers.len() <= leek {
+            self.registers.resize_with(leek + 1, || None);
+        }
+        if self.registers[leek].is_none() {
+            match self.stored.get(leek).cloned().flatten() {
+                Some(pairs) => self.registers[leek] = Some(Registers::from_pairs(pairs)),
+                None if create => {
+                    let mut r = Registers::default();
+                    r.dirty = true;
+                    self.registers[leek] = Some(r);
+                }
+                None => {}
+            }
+        }
+        self.registers[leek].as_mut()
+    }
+
+    /// The closure attached to a summon.
+    pub fn summon_fn(&self, summon: EntityId) -> Option<Value> {
+        self.summon_fns
+            .get(usize::from(summon.0))
+            .cloned()
+            .flatten()
+    }
+
+    /// Attaches the pending closure to a new summon.
+    pub fn attach(&mut self, summon: EntityId) {
+        if let Some(f) = self.pending_summon.take() {
+            let i = usize::from(summon.0);
+            if self.summon_fns.len() <= i {
+                self.summon_fns.resize_with(i + 1, || None);
+            }
+            self.summon_fns[i] = Some(f);
+        }
+    }
+
+    /// Ends an execution of `entity`: its heard says and messages are emptied.
+    pub fn end_execution(&mut self, entity: EntityId) {
+        self.says.clear(usize::from(entity.0));
+        self.mail.clear(usize::from(entity.0));
+    }
+}
+
+/// The SplitMix64 finaliser seeding an AI's generator (turns spec §8.4).
+pub fn ai_seed(fight_seed: i32, fid: u16) -> i64 {
+    let mut z = (i64::from(fight_seed) as u64)
+        .wrapping_mul(0x9E37_79B9_7F4A_7C15)
+        .wrapping_add(u64::from(fid));
+    z ^= z >> 30;
+    z = z.wrapping_mul(0xBF58_476D_1CE4_E5B9);
+    z ^= z >> 27;
+    z = z.wrapping_mul(0x94D0_49BB_1331_11EB);
+    z ^= z >> 31;
+    z as i64
+}
+
+fn fid(id: EntityId) -> i32 {
+    i32::from(id.0)
+}
+
+/// The fight log's last index (0 when empty).
+pub(crate) fn last_action(fight: &Fight<'_>) -> usize {
+    fight.log.len().saturating_sub(1)
+}
+
+/// Writes the end-of-execution report of a fatal error: `[1002, entity]` and the farmer-log
+/// entries, each charged `U(10 000)` to `counter`. Returns false for a silent stop.
+pub(crate) fn report_error(
+    fight: &mut Fight<'_>,
+    st: &mut State,
+    writer: i32,
+    entity: EntityId,
+    error: &RuntimeError,
+    trace: &str,
+    counter: &mut i64,
+) -> bool {
+    if is_entity_died(error) {
+        return false;
+    }
+    fight.ai_error(entity);
+    let at = last_action(fight);
+    if let Some(w) = &error.warning {
+        st.logs
+            .console(writer, at, kinds::WARNING, w.clone(), -1, "", 0);
+    }
+    let params: Vec<Json> = if error.params.is_empty() {
+        vec![Json::Null]
+    } else {
+        error.params.iter().map(|p| json!(p)).collect()
+    };
+    st.logs.system(
+        writer,
+        at,
+        kinds::SERROR,
+        trace,
+        i64::from(error.code.ordinal()),
+        Some(params),
+    );
+    *counter += 10_000;
+    if error.code == leekscript_runtime::ErrorCode::TooMuchOperations {
+        st.logs.system(
+            writer,
+            at,
+            kinds::SSTANDARD,
+            "",
+            i64::from(codes::HELP_PAGE_LINK),
+            Some(vec![json!("too_much_ops")]),
+        );
+        *counter += 10_000;
+    }
+    if error.code == leekscript_runtime::ErrorCode::OutOfMemory
+        && let Some(Some(slot)) = st.slots.get_mut(writer as usize)
+    {
+        slot.valid = false;
+    }
+    true
+}
+
+/// Whether an error is the silent stop after self died during its own action.
+pub(crate) fn is_entity_died(e: &RuntimeError) -> bool {
+    e.code == leekscript_runtime::ErrorCode::UnknownError
+        && e.params.first().map(String::as_str) == Some(ENTITY_DIED)
+}
+
+/// Appends the language log entries of a run to the writer's farmer log.
+pub(crate) fn drain(st: &mut State, writer: i32, at: usize, out: &mut TurnOutcome) {
+    for e in std::mem::take(&mut out.logs) {
+        st.logs.language(writer, at, e);
+    }
+}
+
+/// The engine controller: plays the AI step of each turn.
+pub(crate) struct LsController {
+    pub st: State,
+}
+
+impl LsController {
+    /// Runs a starting entity's own turn.
+    fn own_turn(&mut self, fight: &mut Fight<'_>, entity: EntityId) {
+        let i = usize::from(entity.0);
+        let turn = fight.order.turn();
+        let Some(Some(slot)) = self.st.slots.get_mut(i) else {
+            return;
+        };
+        if !slot.valid {
+            if turn == 1 {
+                let at = last_action(fight);
+                self.st.logs.system_plain(
+                    fid(entity),
+                    at,
+                    kinds::SERROR,
+                    i64::from(codes::INVALID_AI),
+                    Some(vec!["Invalid AI".to_owned()]),
+                );
+            }
+            fight.ai_error(entity);
+            return;
+        }
+        let Some(mut ai) = slot.ai.take() else { return };
+        slot.me = entity;
+        slot.trigger = None;
+        slot.phase = Phase::Turn;
+        let budget = slot.budget;
+        let continue_counter = std::mem::take(&mut slot.hook_ran) && turn == 1;
+        self.st.running.push(i);
+        let mut out = {
+            let mut host = LsHost {
+                fight: &mut *fight,
+                st: &mut self.st,
+            };
+            if continue_counter {
+                ai.ctx_mut().ops.set_limit(budget);
+                ai.run_main(&mut host)
+            } else {
+                ai.run_turn(&mut host, budget)
+            }
+        };
+        self.st.running.pop();
+        drain(&mut self.st, fid(entity), last_action(fight), &mut out);
+        if let Some(e) = &out.error {
+            let mut extra = 0;
+            let trace = out.trace.clone().unwrap_or_default();
+            report_error(
+                fight,
+                &mut self.st,
+                fid(entity),
+                entity,
+                e,
+                &trace,
+                &mut extra,
+            );
+            ai.ctx_mut().ops.charge_unchecked(extra);
+        }
+        self.st.end_execution(entity);
+        self.st.turn_ops.push([
+            i64::from(turn),
+            i64::from(fid(entity)),
+            ai.ctx().ops.operations(),
+        ]);
+        if let Some(Some(slot)) = self.st.slots.get_mut(i) {
+            slot.ai = Some(ai);
+        }
+    }
+
+    /// Runs a summon's turn: its closure on its summoner's AI object.
+    fn summon_turn(&mut self, fight: &mut Fight<'_>, summon: EntityId) {
+        let turn = fight.order.turn();
+        let Some(owner) = fight.entity(summon).owner else {
+            return;
+        };
+        let oi = usize::from(owner.0);
+        let mut counter = 0i64;
+        if let Some(f) = self.st.summon_fn(summon)
+            && let Some(Some(slot)) = self.st.slots.get_mut(oi)
+            && let Some(mut ai) = slot.ai.take()
+        {
+            let previous = (slot.me, slot.trigger, slot.phase);
+            slot.me = summon;
+            slot.trigger = None;
+            slot.phase = Phase::Turn;
+            let n = ai.param_count(&f).unwrap_or(0);
+            let args = vec![Value::Null; n];
+            self.st.running.push(oi);
+            let mut out = {
+                let mut host = LsHost {
+                    fight: &mut *fight,
+                    st: &mut self.st,
+                };
+                ai.call(&mut host, &f, &args)
+            };
+            self.st.running.pop();
+            drain(&mut self.st, fid(owner), last_action(fight), &mut out);
+            if let Some(e) = &out.error {
+                let trace = out.trace.clone().unwrap_or_default();
+                report_error(
+                    fight,
+                    &mut self.st,
+                    fid(owner),
+                    summon,
+                    e,
+                    &trace,
+                    &mut counter,
+                );
+            }
+            if let Some(Some(slot)) = self.st.slots.get_mut(oi) {
+                (slot.me, slot.trigger, slot.phase) = previous;
+                slot.ai = Some(ai);
+            }
+        }
+        self.st.end_execution(summon);
+        self.st
+            .turn_ops
+            .push([i64::from(turn), i64::from(fid(summon)), counter]);
+    }
+}
+
+impl Controller for LsController {
+    fn play_turn(&mut self, fight: &mut Fight<'_>, entity: EntityId) {
+        if fight.entity(entity).summon {
+            self.summon_turn(fight, entity);
+        } else {
+            self.own_turn(fight, entity);
+        }
+    }
+
+    fn awaken(&mut self, fight: &mut Fight<'_>, plant: EntityId, trigger: EntityId) {
+        awaken(fight, &mut self.st, plant, trigger, None);
+    }
+}
+
+/// A plant awakening (AIs spec §5.3): the plant's closure on its summoner's AI object, with a
+/// fresh counter billed to the summoner afterwards. `running`: the AI executing now, when the
+/// awakening happens inside one of its actions.
+pub(crate) fn awaken(
+    fight: &mut Fight<'_>,
+    st: &mut State,
+    plant: EntityId,
+    trigger: EntityId,
+    running: Option<(&mut dyn HostVm, usize)>,
+) {
+    let turn = fight.order.turn();
+    let Some(owner) = fight.entity(plant).owner else {
+        return;
+    };
+    st.attach_if_new(plant);
+    let oi = usize::from(owner.0);
+    let mut counter = 0i64;
+    let f = st.summon_fn(plant);
+    let has_slot = matches!(st.slots.get(oi), Some(Some(_)));
+    if let (Some(f), true) = (f, has_slot) {
+        let previous = {
+            let slot = st.slots[oi].as_mut().expect("slot");
+            let p = (slot.me, slot.trigger, slot.phase);
+            slot.me = plant;
+            slot.trigger = Some(trigger);
+            slot.phase = Phase::Turn;
+            p
+        };
+        match running {
+            Some((vm, top)) if top == oi => {
+                let n = vm.param_count(&f).unwrap_or(0);
+                let mut args = vec![Value::Null; n];
+                if n > 0 {
+                    args[0] = Value::Int(i64::from(fid(trigger)));
+                }
+                let saved = vm.ctx().ops.operations();
+                vm.ctx().ops.reset();
+                let r = {
+                    let mut host = LsHost {
+                        fight: &mut *fight,
+                        st: &mut *st,
+                    };
+                    vm.call(&mut host, &f, &args)
+                };
+                let spent = vm.ctx().ops.operations();
+                vm.ctx().ops.reset();
+                vm.ctx()
+                    .charge_unchecked((saved + spent).min(i64::from(i32::MAX)));
+                let at = last_action(fight);
+                for e in std::mem::take(&mut vm.ctx().log.entries) {
+                    st.logs.language(fid(owner), at, e);
+                }
+                if let Err(e) = r {
+                    let trace = vm.take_error_trace().unwrap_or_default();
+                    report_error(fight, st, fid(owner), plant, &e, &trace, &mut counter);
+                }
+            }
+            _ => {
+                let taken = st.slots[oi].as_mut().and_then(|s| s.ai.take());
+                if let Some(mut ai) = taken {
+                    let n = ai.param_count(&f).unwrap_or(0);
+                    let mut args = vec![Value::Null; n];
+                    if n > 0 {
+                        args[0] = Value::Int(i64::from(fid(trigger)));
+                    }
+                    let saved = ai.ctx().ops.operations();
+                    ai.ctx_mut().ops.reset();
+                    st.running.push(oi);
+                    let mut out = {
+                        let mut host = LsHost {
+                            fight: &mut *fight,
+                            st: &mut *st,
+                        };
+                        ai.call(&mut host, &f, &args)
+                    };
+                    st.running.pop();
+                    let spent = ai.ctx().ops.operations();
+                    ai.ctx_mut().ops.reset();
+                    ai.ctx_mut()
+                        .charge_unchecked((saved + spent).min(i64::from(i32::MAX)));
+                    drain(st, fid(owner), last_action(fight), &mut out);
+                    if let Some(e) = &out.error {
+                        let trace = out.trace.clone().unwrap_or_default();
+                        report_error(fight, st, fid(owner), plant, e, &trace, &mut counter);
+                    }
+                    if let Some(slot) = st.slots[oi].as_mut() {
+                        slot.ai = Some(ai);
+                    }
+                }
+            }
+        }
+        if let Some(slot) = st.slots[oi].as_mut() {
+            (slot.me, slot.trigger, slot.phase) = previous;
+        }
+    }
+    st.end_execution(plant);
+    st.turn_ops
+        .push([i64::from(turn), i64::from(fid(plant)), counter]);
+}
+
+impl State {
+    /// A plant woken while its `summon` call is still running: attach the pending closure.
+    fn attach_if_new(&mut self, plant: EntityId) {
+        if self.summon_fn(plant).is_none() && self.pending_summon.is_some() {
+            self.attach(plant);
+        }
+    }
+}
+
+/// Runs a hook (`beforeFight` / `afterFight`) of a starting entity, if its AI defines it with
+/// no parameter.
+fn run_hook(fight: &mut Fight<'_>, st: &mut State, entity: EntityId, name: &str, extra: i64) {
+    let i = usize::from(entity.0);
+    let Some(Some(slot)) = st.slots.get_mut(i) else {
+        return;
+    };
+    if !slot.valid {
+        return;
+    }
+    let Some(mut ai) = slot.ai.take() else { return };
+    let hook = ai.function(name).filter(|f| ai.param_count(f) == Some(0));
+    let Some(hook) = hook else {
+        slot.ai = Some(ai);
+        return;
+    };
+    slot.me = entity;
+    slot.trigger = None;
+    slot.phase = if name == "beforeFight" {
+        Phase::BeforeFight
+    } else {
+        Phase::AfterFight
+    };
+    slot.hook_ran = name == "beforeFight";
+    let budget = slot.budget;
+    ai.ctx_mut().ops.reset();
+    ai.ctx_mut().ops.set_limit(budget.saturating_add(extra));
+    st.running.push(i);
+    let mut out = {
+        let mut host = LsHost {
+            fight: &mut *fight,
+            st: &mut *st,
+        };
+        ai.call(&mut host, &hook, &[])
+    };
+    st.running.pop();
+    drain(st, fid(entity), last_action(fight), &mut out);
+    if let Some(e) = &out.error {
+        let mut extra = 0;
+        let trace = out.trace.clone().unwrap_or_default();
+        report_error(fight, st, fid(entity), entity, e, &trace, &mut extra);
+        ai.ctx_mut().ops.charge_unchecked(extra);
+    }
+    st.end_execution(entity);
+    if let Some(Some(slot)) = st.slots.get_mut(i) {
+        slot.phase = Phase::Turn;
+        slot.ai = Some(ai);
+    }
+}
+
+/// Plays a whole fight with the entities' LeekScript AIs.
+pub fn run_fight(setup: &FightSetup<'_>) -> FightOutput {
+    let mut fight = Fight::setup(&setup.spec);
+    fight.max_turns = setup.max_turns;
+    fight.map.compute_components();
+    let n = fight.entities.len();
+    let mut st = State {
+        info: Rc::new(setup.info.clone()),
+        slots: Vec::with_capacity(n),
+        summon_fns: Vec::new(),
+        pending_summon: None,
+        says: SayInbox::default(),
+        mail: Mailbox::default(),
+        registers: Vec::new(),
+        stored: setup.entities.iter().map(|e| e.registers.clone()).collect(),
+        logs: FarmerLogs::default(),
+        turn_ops: Vec::new(),
+        running: Vec::new(),
+        notifications: BTreeMap::new(),
+    };
+
+    st.logs.farmers = setup.entities.iter().map(|e| e.ai_owner).collect();
+    // Build the AIs in fid order (one compilation per distinct AI).
+    let mut cache: Vec<((i64, AiSource), CompiledAi)> = Vec::new();
+    for i in 0..n {
+        let id = EntityId(i as u16);
+        let Some(source) = setup.entities.get(i).and_then(|e| e.ai.as_ref()) else {
+            st.logs.system_plain(
+                fid(id),
+                0,
+                kinds::SWARNING,
+                i64::from(codes::NO_AI_EQUIPPED),
+                None,
+            );
+            st.slots.push(None);
+            continue;
+        };
+        let key = (setup.entities[i].ai_owner, source.clone());
+        let compiled = match cache.iter().find(|(k, _)| *k == key) {
+            Some((_, c)) => c.clone(),
+            None => {
+                let c = compile(source);
+                cache.push((key, c.clone()));
+                c
+            }
+        };
+        let entity = fight.entity(id);
+        let cores = i64::from(entity.stat(FightStat::Cores));
+        let ram = i64::from(entity.stat(FightStat::Ram).clamp(0, 50));
+        let ai = Ai::new(
+            &compiled.compiled,
+            &AiOptions {
+                seed: ai_seed(setup.spec.seed, id.0),
+                max_ram: ram * 2_000_000,
+                ..AiOptions::default()
+            },
+        )
+        .ok();
+        if let Some(message) = &compiled.error {
+            st.logs.system_plain(
+                fid(id),
+                0,
+                kinds::SERROR,
+                i64::from(codes::INVALID_AI),
+                Some(vec![message.clone()]),
+            );
+        }
+        st.slots.push(Some(Slot {
+            valid: ai.is_some(),
+            ai,
+            budget: (cores * 1_000_000).min(i64::from(i32::MAX)),
+            me: id,
+            trigger: None,
+            phase: Phase::Turn,
+            hook_ran: false,
+        }));
+    }
+
+    // beforeFight hooks, in start order (dead entities included).
+    for e in fight.initial_order.clone() {
+        run_hook(&mut fight, &mut st, e, "beforeFight", 0);
+    }
+
+    fight.start();
+    let mut controller = LsController { st };
+    fight.run(&mut controller);
+    let mut st = controller.st;
+
+    let winner = fight.compute_winner(setup.draw_check_life);
+    let mut info = (*st.info).clone();
+    info.winner = winner;
+    st.info = Rc::new(info);
+    for e in fight.initial_order.clone() {
+        run_hook(&mut fight, &mut st, e, "afterFight", 1_000_000);
+    }
+
+    let mut registers = BTreeMap::new();
+    for (i, r) in st.registers.iter().enumerate() {
+        if let Some(r) = r
+            && r.dirty
+            && let Some(e) = setup.entities.get(i)
+        {
+            registers.insert(
+                e.leek_id,
+                r.entries().map(|(k, v)| (k, v.to_owned())).collect(),
+            );
+        }
+    }
+    FightOutput {
+        duration: fight.last_turn_logged.max(1),
+        actions: fight.log,
+        ai_logs: st.logs.by_entity,
+        turn_ops: st.turn_ops,
+        registers,
+        winner,
+    }
+}

@@ -8,6 +8,7 @@
 - [Rules: turns, deaths, fight end](rules/turns.md)
 - [Rules: AIs (lifecycle, budgets, errors)](rules/ai.md)
 - [Rules: fight functions](rules/fight-functions.md)
+- [Controllers: catalogue and LeekScript AIs](controller.md)
 - [Replay](replay.md)
 - [Performance](performance.md)
 - [Decisions](decisions.md)

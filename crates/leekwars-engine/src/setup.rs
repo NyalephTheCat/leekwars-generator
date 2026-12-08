@@ -113,6 +113,7 @@ impl<'c> Fight<'c> {
                 shows: 0,
                 resurrections: 0,
                 critical_summon: false,
+                birth_turn: 1,
             });
             fight.teams[s.team].members.push(id);
             if let Some(loot) = &s.loot {

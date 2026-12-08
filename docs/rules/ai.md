@@ -435,6 +435,29 @@ Farmer logs (`FarmerLog.java`):
 
 ---
 
+## 12. Precisions from the Java oracle
+
+Checked with `cargo xtask oracle compare` (see [controllers](../controller.md)):
+
+- **Farmer-log entry shapes** (by AI object fid; the first element is the index of the last
+  fight action, 0 when the log is empty): console `[type 1/2/3, text, colour or −1, file, line]`
+  (the file and line of the `debug*` call); system `[type 6/7/8, trace, code, [params]]` where
+  `trace` is `\t▶ AI <file>, line <n>\n` per LeekScript frame, innermost first (the frame's
+  current statement); entries written outside an AI run (`NO_AI_EQUIPPED`, compile errors, the
+  turn-1 `INVALID_AI` "Invalid AI") have an empty trace, and `NO_AI_EQUIPPED` no parameter list at
+  all. A compile error's parameter is `"<file>:<line> : <0-based column> : <CODE>"`.
+- **Fatal error report** (§6.1): the error entry's parameters are the error's own, or `[null]`
+  when it has none (`TOO_MUCH_OPERATIONS`); the `too_much_ops` help-page entry has an empty
+  trace. A loop `while (true) {}` with an empty body at the top level reports an empty trace
+  (not reproduced).
+- **Budget** (§10): when the 500 000-character budget overflows, the farmer log gets one
+  `[0, 11]` (`TOO_MUCH_DEBUG`) entry under fid 0; a console line that does not fit is cut to the
+  remaining room plus `" [...]"`, and system-entry parameters that do not fit become `"[...]"`.
+- **Summons** (§5.2): confirmed — a summon's closure continues its summoner's counter, its own
+  run is recorded with only its error-report charges (`[turn, summonFid, 0 | 20 000]`), and a
+  summoner that ran out of operations makes its bulbs fail with `TOO_MUCH_OPERATIONS` at once.
+- **Hooks** (§3.4): confirmed — `beforeFight()` starts at 0 and turn 1 continues its counter.
+
 ## Open points
 
 - Polyglot AIs (JS/TS/Python) are out of scope (§2.1).
