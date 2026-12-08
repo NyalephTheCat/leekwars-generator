@@ -6,6 +6,8 @@
 - [Rules: attacks, areas, movement](rules/attacks.md)
 - [Rules: effects](rules/effects.md)
 - [Rules: turns, deaths, fight end](rules/turns.md)
+- [Rules: AIs (lifecycle, budgets, errors)](rules/ai.md)
+- [Rules: fight functions](rules/fight-functions.md)
 - [Replay](replay.md)
 - [Performance](performance.md)
 - [Decisions](decisions.md)
