@@ -1,0 +1,23 @@
+[package]
+name = "leekwars-replay"
+description = "Replays real Leek Wars fight records through leekwars-engine and reports the first divergence (unofficial)"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+authors.workspace = true
+keywords = ["leekwars", "replay", "parity"]
+categories = ["games", "development-tools::testing"]
+
+[dependencies]
+leekwars-engine.workspace = true
+leekwars-data.workspace = true
+leekwars-fightlog.workspace = true
+thiserror.workspace = true
+
+[dev-dependencies]
+leekwars-fightlog = { workspace = true, features = ["corpus"] }
+
+[lints]
+workspace = true

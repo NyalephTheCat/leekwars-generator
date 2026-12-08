@@ -1,0 +1,17 @@
+[package]
+name = "leekwars-engine"
+description = "Fast Leek Wars fight engine: maps, rules, effects, every fight type; exact and fast profiles (unofficial)"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+authors.workspace = true
+keywords = ["leekwars", "simulation", "game"]
+categories = ["games", "simulation"]
+
+[dependencies]
+leekwars-data.workspace = true
+
+[lints]
+workspace = true
