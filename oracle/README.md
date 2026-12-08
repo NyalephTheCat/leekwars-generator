@@ -21,7 +21,8 @@ This directory holds only our own code; upstream is fetched at build time into `
 | `deps.txt` | upstream's Maven dependencies (mirrors its `build.gradle` files), with SHA-256 |
 
 Upstream had no licence until 2026-12-08, when both repositories became MIT (generator
-`683e58a`, leekscript `a161395`): the pinned commits are MIT-licensed, older ones are not.
+`683e58a`, leekscript `a161395`): the pinned commits are MIT-licensed, older ones are not. The
+project stays clean-room by choice (D-035): only our own runner is committed.
 
 ## Usage
 
