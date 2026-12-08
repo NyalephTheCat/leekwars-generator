@@ -73,7 +73,7 @@ fn replay_type(
             continue;
         }
         total += 1;
-        match leekwars_replay::replay(&record, catalog.clone()) {
+        match leekwars_replay::replay(&record, &catalog) {
             Ok(_) => ok += 1,
             Err(e) => {
                 let kind = match &e {
@@ -156,7 +156,7 @@ fn debug_fight() {
         if record.id != id {
             continue;
         }
-        let result = leekwars_replay::replay(&record, catalog.clone());
+        let result = leekwars_replay::replay(&record, &catalog);
         eprintln!("{result:?}");
         let upto = match &result {
             Err(Divergence::Action(m)) => m.index + 3,

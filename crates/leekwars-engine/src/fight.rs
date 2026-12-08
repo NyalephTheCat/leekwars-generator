@@ -2,8 +2,6 @@
 //!
 //! Rules: `docs/rules/effects.md` (§2, §3, §5, §7) and `docs/rules/turns.md` (§5).
 
-use std::sync::Arc;
-
 use leekwars_data::{
     EffectModifiers, EffectType, EntityState, EntityType, FightContext, FightType,
 };
@@ -103,9 +101,9 @@ pub enum DamageKind {
 
 /// A fight in progress.
 #[derive(Clone, Debug)]
-pub struct Fight {
-    /// Items of the game.
-    pub catalog: Arc<Catalog>,
+pub struct Fight<'c> {
+    /// Items of the game (shared, read-only).
+    pub catalog: &'c Catalog,
     /// The fight's random generator.
     pub rng: FightRng,
     /// The map.
@@ -126,6 +124,9 @@ pub struct Fight {
     pub effects: EffectStore,
     /// The action log.
     pub log: Vec<Action>,
+    /// Record actions in [`Fight::log`] (off for fast simulation: same rules and draws, no
+    /// log).
+    pub log_enabled: bool,
     /// Last `NEW_TURN` logged (1 before any).
     pub last_turn_logged: i32,
     /// Turn limit.
@@ -145,10 +146,10 @@ pub struct Fight {
     next_log_effect: i32,
 }
 
-impl Fight {
+impl<'c> Fight<'c> {
     /// An empty fight shell; [`crate::setup`] fills it.
     pub fn new(
-        catalog: Arc<Catalog>,
+        catalog: &'c Catalog,
         seed: i32,
         fight_type: FightType,
         context: FightContext,
@@ -163,8 +164,9 @@ impl Fight {
             initial_order: Vec::new(),
             fight_type,
             context,
-            effects: EffectStore::default(),
+            effects: EffectStore::with_capacity(8),
             log: Vec::new(),
+            log_enabled: true,
             last_turn_logged: 1,
             max_turns: 64,
             awakening: None,
@@ -189,7 +191,9 @@ impl Fight {
 
     /// Logs an action.
     pub fn log(&mut self, action: Action) {
-        self.log.push(action);
+        if self.log_enabled {
+            self.log.push(action);
+        }
     }
 
     fn fid(id: EntityId) -> i32 {
@@ -506,18 +510,13 @@ impl Fight {
             EffectType::KillToTp => (EffectType::RawBuffTp, false, 1),
             _ => return,
         };
-        let weapons = self.entity(owner).weapons.clone();
-        for weapon in weapons {
-            let Some(attack) = self.catalog.weapon(weapon) else {
+        let catalog = self.catalog;
+        for i in 0..self.entity(owner).weapons.len() {
+            let weapon = self.entity(owner).weapons[i];
+            let Some(attack) = catalog.weapon(weapon) else {
                 continue;
             };
-            let passives: Vec<_> = attack
-                .passives
-                .iter()
-                .filter(|p| p.kind == trigger)
-                .copied()
-                .collect();
-            for p in passives {
+            for p in attack.passives.iter().filter(|p| p.kind == trigger) {
                 let v1 = if uses_input {
                     f64::from(input) * (p.value1 / 100.0)
                 } else {
@@ -560,18 +559,17 @@ impl Fight {
         if !self.entity(owner).is_alive() {
             return;
         }
-        let weapons = self.entity(owner).weapons.clone();
-        for weapon in weapons {
-            let Some(attack) = self.catalog.weapon(weapon) else {
+        let catalog = self.catalog;
+        for i in 0..self.entity(owner).weapons.len() {
+            let weapon = self.entity(owner).weapons[i];
+            let Some(attack) = catalog.weapon(weapon) else {
                 continue;
             };
-            let passives: Vec<_> = attack
+            for p in attack
                 .passives
                 .iter()
                 .filter(|p| p.kind == EffectType::CriticalToHeal)
-                .copied()
-                .collect();
-            for p in passives {
+            {
                 let e = self.entity(owner);
                 if e.life >= e.max_life {
                     continue;

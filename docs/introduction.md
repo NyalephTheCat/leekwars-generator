@@ -17,7 +17,8 @@ Built as a vertical slice: solo first, exact end to end, then the other fight ty
 |---|---|---|
 | 1 ✅ | RNG, grid, map generation and placement, start order | setup of 2,692 / 2,692 random-map fights |
 | 2 ✅ | Entities, turns, moves, weapons, chips, every effect type, summons, plants, deaths, resurrection, end of fight, every fight type incl. fixed maps | **2,696 / 2,696 fights replayed action by action** |
-| 3 | Java oracle, Fast profile, benchmarks | scenarios, throughput |
+| 3 ✅ | Benchmarks, fast mode (no log), optimisation | 51.8k fights/s on one core (1.95× the C port), 355k on 12 threads (2.24×) |
+| — | Java oracle (with the LeekScript engine, G-008) | scenarios |
 | 4 | AI interface for native controllers, LeekScript binding (with the toolchain) | — |
 
 The rules the engine implements are specified in [`docs/rules/`](https://github.com/NyalephTheCat/leekwars-generator/tree/main/docs/rules) (attacks, effects, turns), written clean-room from the official generator's behaviour with source citations.

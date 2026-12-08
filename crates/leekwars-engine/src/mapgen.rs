@@ -74,13 +74,10 @@ pub fn generate(rng: &mut FightRng, request: &MapRequest<'_>) -> GeneratedMap {
         let mut map = Map::new();
         put_obstacles(rng, &mut map, obstacle_count);
         let cells = place_entities(rng, &mut map, request);
-        map.compute_components();
         let placed: Vec<CellId> = cells.iter().filter_map(|&(_, c)| c).collect();
-        let connected = placed.split_first().is_none_or(|(first, rest)| {
-            rest.iter()
-                .all(|c| map.component(*c) == map.component(*first))
-        });
-        if connected || attempts >= MAX_ATTEMPTS {
+        if map.connects(&placed) || attempts >= MAX_ATTEMPTS {
+            // Component numbers are not needed by the rules (the generator keeps them for a
+            // trophy); `Map::compute_components` computes them on demand.
             break (map, cells);
         }
     };
@@ -139,7 +136,6 @@ pub fn generate_fixed(
             cells.push((placement.entity, cell));
         }
     }
-    map.compute_components();
     rng.int(0, 4);
     map.theme = match request.context {
         FightContext::Test => -1,

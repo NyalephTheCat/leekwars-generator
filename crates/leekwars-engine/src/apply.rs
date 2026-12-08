@@ -13,7 +13,7 @@ fn fid(id: EntityId) -> i32 {
     i32::from(id.0)
 }
 
-impl Fight {
+impl Fight<'_> {
     fn s(&self, id: EntityId, stat: S) -> i32 {
         self.entity(id).stat(stat)
     }

@@ -8,12 +8,14 @@ described in [leekwars-dev](https://github.com/NyalephTheCat/leekwars-dev).
 |---|---|---|
 | [`leekwars-engine`](crates/leekwars-engine) | The fight engine: RNG, map generation, geometry (ranges, line of sight, areas, paths), entities, every effect type, turns, summons, plants, resurrection, every fight type | yes |
 | [`leekwars-replay`](crates/leekwars-replay) | Replays real fight records through the engine and reports the first divergence | — |
+| `leekwars-gen` | CLI: throughput benchmark (`bench`) | — |
 
 **Status (P1, step 2):** fed the AI decisions of real fights, the engine reproduces their
 action logs exactly — every random draw, critical hit, damage, effect, death, summon and plant
 awakening — for **all 2,696 fights** of our corpus, every fight type (solo, farmer, team,
-battle royale, boss, war, chest hunt, colossus). Next: the Java oracle, a Fast profile and
-benchmarks.
+battle royale, boss, war, chest hunt, colossus). Throughput: **51.8k fights/s on one core and
+355k on 12 threads**, 1.95× and 2.24× the C port on the same machine
+([performance](docs/performance.md)).
 
 ```sh
 just check          # fmt, clippy, tests, wasm32 build, docs, deny

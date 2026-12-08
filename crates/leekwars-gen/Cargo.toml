@@ -1,0 +1,25 @@
+[package]
+name = "leekwars-gen"
+description = "Command-line front-end of the Leek Wars fight engine: benchmarks and fight runs (unofficial)"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+authors.workspace = true
+publish = false
+
+[dependencies]
+leekwars-engine.workspace = true
+leekwars-data.workspace = true
+anyhow = "1"
+clap = { version = "4", features = ["derive"] }
+rayon = "1"
+dhat = { version = "0.3", optional = true }
+
+[features]
+## Heap profiling of the benchmark (`cargo run --release --features dhat-heap -- bench ...`).
+dhat-heap = ["dep:dhat"]
+
+[lints]
+workspace = true

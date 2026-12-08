@@ -7,4 +7,5 @@
 - [Rules: effects](rules/effects.md)
 - [Rules: turns, deaths, fight end](rules/turns.md)
 - [Replay](replay.md)
+- [Performance](performance.md)
 - [Decisions](decisions.md)

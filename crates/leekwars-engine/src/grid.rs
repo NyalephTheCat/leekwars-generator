@@ -72,6 +72,8 @@ pub struct Grid {
     max: (i16, i16),
     /// Cell at each `(x, y)` of the bounding square, column-major.
     by_coordinates: Vec<Option<CellId>>,
+    /// Neighbours at `(0, +1)`, `(−1, 0)`, `(0, −1)`, `(+1, 0)` (path search order).
+    search_neighbours: Vec<[Option<CellId>; 4]>,
 }
 
 impl Grid {
@@ -129,14 +131,28 @@ impl Grid {
             let slot = (cell.x - min.0) as usize * rows + (cell.y - min.1) as usize;
             by_coordinates[slot] = Some(CellId(id as u16));
         }
-        Grid {
+        let mut grid = Grid {
             width,
             height,
             cells,
             min,
             max,
             by_coordinates,
-        }
+            search_neighbours: Vec::new(),
+        };
+        grid.search_neighbours = (0..grid.cells.len())
+            .map(|i| {
+                let c = CellId(i as u16);
+                [(0, 1), (-1, 0), (0, -1), (1, 0)].map(|(dx, dy)| grid.offset(c, dx, dy))
+            })
+            .collect();
+        grid
+    }
+
+    /// Neighbours at `(0, +1)`, `(−1, 0)`, `(0, −1)`, `(+1, 0)` — south, west, north, east, the
+    /// path search order (precomputed).
+    pub fn search_neighbours(&self, cell: CellId) -> &[Option<CellId>; 4] {
+        &self.search_neighbours[cell.index()]
     }
 
     /// Width parameter.

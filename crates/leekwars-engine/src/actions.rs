@@ -16,6 +16,7 @@ use crate::map::EntityId;
 use crate::numeric::jround;
 use crate::stat::{FightStat, StatVec};
 use crate::turn::Controller;
+use smallvec::SmallVec;
 
 /// Maximum living summons per team.
 pub const SUMMON_LIMIT: usize = 8;
@@ -53,7 +54,7 @@ impl geometry::Roster for FightRoster<'_> {
     }
 }
 
-impl Fight {
+impl Fight<'_> {
     /// Whether an entity may act now: it is the current entity, or the awakening plant.
     pub fn can_act(&self, id: EntityId) -> bool {
         self.order.current() == Some(id)
@@ -132,7 +133,8 @@ impl Fight {
         let Some(weapon) = self.entity(id).weapon else {
             return code(UseResult::InvalidTarget);
         };
-        let Some(attack) = self.catalog.weapon(weapon).cloned() else {
+        let catalog = self.catalog;
+        let Some(attack) = catalog.weapon(weapon) else {
             return code(UseResult::InvalidTarget);
         };
         let entity = self.entity(id);
@@ -145,7 +147,7 @@ impl Fight {
         let Some(from) = entity.cell else {
             return code(UseResult::InvalidPosition);
         };
-        if !self.can_use_attack(&attack, from, target) {
+        if !self.can_use_attack(attack, from, target) {
             return code(UseResult::InvalidPosition);
         }
         let critical = self.critical_roll(id);
@@ -161,7 +163,7 @@ impl Fight {
         if critical {
             self.critical_passives(id);
         }
-        self.apply_attack(id, &attack, target, critical, ctl);
+        self.apply_attack(id, attack, target, critical, ctl);
         let entity = self.entity_mut(id);
         entity.used_tp += attack.cost;
         entity.add_use(attack.item);
@@ -176,11 +178,12 @@ impl Fight {
         target: CellId,
         ctl: &mut dyn Controller,
     ) -> i32 {
-        let Some(attack) = self.catalog.chip(chip).cloned() else {
+        let catalog = self.catalog;
+        let Some(attack) = catalog.chip(chip) else {
             return code(UseResult::InvalidTarget);
         };
         if attack.has_effect(EffectType::Summon) {
-            return self.summon(id, &attack, target, ctl);
+            return self.summon(id, attack, target, ctl);
         }
         if !self.can_act(id) {
             return code(UseResult::InvalidTarget);
@@ -189,7 +192,7 @@ impl Fight {
         if attack.cost > 0 && attack.cost > entity.tp() {
             return code(UseResult::NotEnoughTp);
         }
-        if self.on_cooldown(id, &attack) {
+        if self.on_cooldown(id, attack) {
             return code(UseResult::InvalidCooldown);
         }
         if attack.max_uses != -1 && entity.uses(attack.item) >= attack.max_uses {
@@ -198,14 +201,14 @@ impl Fight {
         let Some(from) = entity.cell else {
             return code(UseResult::InvalidPosition);
         };
-        if !self.map.is_walkable(target) || !self.can_use_attack(&attack, from, target) {
+        if !self.map.is_walkable(target) || !self.can_use_attack(attack, from, target) {
             return code(UseResult::InvalidPosition);
         }
         let teleport = attack.has_effect(EffectType::Teleport);
         if teleport && !self.map.is_available(target) {
             return code(UseResult::InvalidTarget);
         }
-        if self.density_blocked(id, &attack, target) {
+        if self.density_blocked(id, attack, target) {
             return code(UseResult::InvalidState);
         }
         let critical = self.critical_roll(id);
@@ -222,8 +225,8 @@ impl Fight {
         if critical {
             self.critical_passives(id);
         }
-        self.apply_attack(id, &attack, target, critical, ctl);
-        self.set_chip_cooldown(id, &attack);
+        self.apply_attack(id, attack, target, critical, ctl);
+        self.set_chip_cooldown(id, attack);
         let entity = self.entity_mut(id);
         entity.used_tp += attack.cost;
         entity.add_use(attack.item);
@@ -278,7 +281,7 @@ impl Fight {
             Some(caster),
             &FightRoster(&self.entities),
         );
-        let mut targets: Vec<(EntityId, f64)> = Vec::new();
+        let mut targets: SmallVec<[(EntityId, f64); 8]> = SmallVec::new();
         for cell in cells {
             if let Some(e) = self.map.occupant(cell)
                 && self.entity(e).is_alive()
@@ -350,7 +353,7 @@ impl Fight {
             let modifiers = params.modifiers;
             let on_caster = modifiers.contains(EffectModifiers::ON_CASTER);
             let not_replaceable = modifiers.contains(EffectModifiers::NOT_REPLACEABLE);
-            let effect_targets: Vec<(EntityId, f64)> = targets
+            let effect_targets: SmallVec<[(EntityId, f64); 8]> = targets
                 .iter()
                 .copied()
                 .filter(|&(e, _)| {
@@ -485,11 +488,13 @@ impl Fight {
             if i + 1 < path.len() && !self.step_wakes_a_plant(id, from, to) {
                 continue;
             }
-            self.log(Action::Move {
-                entity: fid(id),
-                to: i32::from(to.0),
-                path: path[done..=i].iter().map(|c| i32::from(c.0)).collect(),
-            });
+            if self.log_enabled {
+                self.log(Action::Move {
+                    entity: fid(id),
+                    to: i32::from(to.0),
+                    path: path[done..=i].iter().map(|c| i32::from(c.0)).collect(),
+                });
+            }
             self.relocate(id, to);
             done = i + 1;
             self.plant_triggers(id, from, to, ctl);
@@ -581,14 +586,14 @@ impl Fight {
         critical: bool,
     ) -> EntityId {
         let id = EntityId(self.entities.len() as u16);
-        let template = self.catalog.summon(template_id).cloned();
+        let template = self.catalog.summon(template_id);
         let owner_entity = self.entity(owner);
         let c = f64::from(owner_entity.level.min(300)) / 300.0;
         let m = if critical { 1.2 } else { 1.0 };
         let mut base = StatVec::ZERO;
         let (mut chips, mut states_zone, mut name, mut kind) =
             (Vec::new(), (Vec::new(), 0), String::new(), EntityType::Bulb);
-        if let Some(t) = &template {
+        if let Some(t) = template {
             for stat in [
                 FightStat::Life,
                 FightStat::Strength,

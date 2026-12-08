@@ -1,7 +1,5 @@
 //! Building a fight and running its start (turns spec §3).
 
-use std::sync::Arc;
-
 use leekwars_data::{EntityType, FightContext, FightType};
 use leekwars_fightlog::Action;
 
@@ -46,9 +44,9 @@ pub struct EntitySpec {
 
 /// Everything needed to start a fight.
 #[derive(Clone, Debug)]
-pub struct FightSpec {
+pub struct FightSpec<'c> {
     /// Items of the game.
-    pub catalog: Arc<Catalog>,
+    pub catalog: &'c Catalog,
     /// Seed.
     pub seed: i32,
     /// Fight type.
@@ -63,18 +61,19 @@ pub struct FightSpec {
     pub fixed_map: Option<FixedMap>,
 }
 
-impl Fight {
+impl<'c> Fight<'c> {
     /// Creates the fight and runs setup up to the `beforeFight()` hooks: map, placement, start
     /// order, initial cooldowns, permanent states (turns spec §3 steps 1-5).
-    pub fn setup(spec: &FightSpec) -> Fight {
-        let mut fight = Fight::new(
-            spec.catalog.clone(),
-            spec.seed,
-            spec.fight_type,
-            spec.context,
-        );
+    pub fn setup(spec: &FightSpec<'c>) -> Fight<'c> {
+        Self::setup_seeded(spec, spec.seed)
+    }
+
+    /// [`Fight::setup`] with another seed (avoids cloning the spec for each fight).
+    pub fn setup_seeded(spec: &FightSpec<'c>, seed: i32) -> Fight<'c> {
+        let mut fight = Fight::new(spec.catalog, seed, spec.fight_type, spec.context);
         let team_count = spec.entities.iter().map(|e| e.team + 1).max().unwrap_or(0);
         fight.teams = vec![Team::default(); team_count];
+        fight.entities.reserve(spec.entities.len() + 8);
         for (i, s) in spec.entities.iter().enumerate() {
             let id = EntityId(i as u16);
             let mut chips = Vec::new();

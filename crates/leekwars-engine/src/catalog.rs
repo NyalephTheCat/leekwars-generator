@@ -2,8 +2,6 @@
 //!
 //! Built once from [`GameData`] and shared (`Arc`) by every fight using that game data.
 
-use std::collections::HashMap;
-
 use leekwars_data::{
     Area, EffectModifiers, EffectTargets, EffectType, EntityState, GameData, LaunchType, Stat,
 };
@@ -112,14 +110,42 @@ pub struct SummonTemplate {
     pub zone: i32,
 }
 
-/// Items of the game, indexed for the fight.
+/// A table indexed directly by a small non-negative id.
+#[derive(Clone, Debug)]
+struct IdTable<T>(Vec<Option<T>>);
+
+impl<T> Default for IdTable<T> {
+    fn default() -> Self {
+        IdTable(Vec::new())
+    }
+}
+
+impl<T> IdTable<T> {
+    fn insert(&mut self, id: i32, value: T) {
+        let Ok(i) = usize::try_from(id) else { return };
+        if i >= self.0.len() {
+            self.0.resize_with(i + 1, || None);
+        }
+        self.0[i] = Some(value);
+    }
+
+    fn get(&self, id: i32) -> Option<&T> {
+        usize::try_from(id)
+            .ok()
+            .and_then(|i| self.0.get(i))
+            .and_then(Option::as_ref)
+    }
+}
+
+/// Items of the game, indexed for the fight (direct indexing by id: lookups are on the hot
+/// path of every use attempt).
 #[derive(Clone, Debug, Default)]
 pub struct Catalog {
-    weapons: HashMap<i32, Attack>,
-    weapon_by_template: HashMap<i32, i32>,
-    chips: HashMap<i32, Attack>,
-    chip_by_template: HashMap<i32, i32>,
-    summons: HashMap<i32, SummonTemplate>,
+    weapons: IdTable<Attack>,
+    weapon_by_template: IdTable<i32>,
+    chips: IdTable<Attack>,
+    chip_by_template: IdTable<i32>,
+    summons: IdTable<SummonTemplate>,
     /// Chip ids with an initial cooldown, ascending.
     initial_cooldowns: Vec<i32>,
 }
@@ -213,38 +239,38 @@ impl Catalog {
 
     /// A weapon by item id.
     pub fn weapon(&self, item: i32) -> Option<&Attack> {
-        self.weapons.get(&item)
+        self.weapons.get(item)
     }
 
     /// A weapon's item id by template.
     pub fn weapon_by_template(&self, template: i32) -> Option<i32> {
-        self.weapon_by_template.get(&template).copied()
+        self.weapon_by_template.get(template).copied()
     }
 
     /// A chip by id.
     pub fn chip(&self, id: i32) -> Option<&Attack> {
-        self.chips.get(&id)
+        self.chips.get(id)
     }
 
     /// A chip id by template.
     pub fn chip_by_template(&self, template: i32) -> Option<i32> {
-        self.chip_by_template.get(&template).copied()
+        self.chip_by_template.get(template).copied()
     }
 
     /// A weapon or chip by item id.
     pub fn item(&self, item: i32) -> Option<&Attack> {
-        self.weapons.get(&item).or_else(|| self.chips.get(&item))
+        self.weapons.get(item).or_else(|| self.chips.get(item))
     }
 
     /// A summon template.
     pub fn summon(&self, id: i32) -> Option<&SummonTemplate> {
-        self.summons.get(&id)
+        self.summons.get(id)
     }
 
     /// Chips with an initial cooldown, ascending chip id.
     pub fn initial_cooldown_chips(&self) -> impl Iterator<Item = &Attack> + '_ {
         self.initial_cooldowns
             .iter()
-            .filter_map(|id| self.chips.get(id))
+            .filter_map(|&id| self.chips.get(id))
     }
 }

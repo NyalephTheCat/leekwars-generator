@@ -1,7 +1,6 @@
 //! Full replay: the engine plays the fight, the log provides the AI decisions.
 
 use std::collections::BTreeSet;
-use std::sync::Arc;
 
 use leekwars_engine::catalog::Catalog;
 use leekwars_engine::fight::Fight;
@@ -102,11 +101,11 @@ fn weapons_seen(record: &FightRecord, catalog: &Catalog, entity: i32) -> Vec<i32
 }
 
 /// The fight described by a record, ready to start.
-pub fn fight_spec(
+pub fn fight_spec<'c>(
     record: &FightRecord,
-    catalog: Arc<Catalog>,
+    catalog: &'c Catalog,
     redraw_start_order: bool,
-) -> Result<FightSpec, Divergence> {
+) -> Result<FightSpec<'c>, Divergence> {
     let seed = i32::try_from(record.seed)
         .map_err(|_| Divergence::InvalidRecord(format!("seed {}", record.seed)))?;
     let mut initial: Vec<_> = record.data.leeks.iter().filter(|e| !e.summon).collect();
@@ -163,7 +162,7 @@ pub fn fight_spec(
             let (weapons, chips) = e.equipment.as_ref().map_or_else(
                 // Mobs, turrets and chests come without equipment in records: their weapons
                 // are learned from the log (needed for weapon passives).
-                || (weapons_seen(record, &catalog, e.id), Vec::new()),
+                || (weapons_seen(record, catalog, e.id), Vec::new()),
                 |eq| {
                     (
                         eq.weapons.iter().map(|w| i32::from(w.raw())).collect(),
@@ -280,7 +279,7 @@ impl LogController<'_> {
 
     /// Applies one logged decision; `false` when the next logged action is not a decision of
     /// this entity (end of its AI).
-    fn decide(&mut self, fight: &mut Fight, entity: EntityId) -> bool {
+    fn decide(&mut self, fight: &mut Fight<'_>, entity: EntityId) -> bool {
         let Some(next) = self.record.get(fight.log.len()).cloned() else {
             return false;
         };
@@ -383,11 +382,11 @@ impl LogController<'_> {
 }
 
 impl Controller for LogController<'_> {
-    fn awaken(&mut self, fight: &mut Fight, plant: EntityId, _trigger: EntityId) {
+    fn awaken(&mut self, fight: &mut Fight<'_>, plant: EntityId, _trigger: EntityId) {
         self.play_turn(fight, plant);
     }
 
-    fn play_turn(&mut self, fight: &mut Fight, entity: EntityId) {
+    fn play_turn(&mut self, fight: &mut Fight<'_>, entity: EntityId) {
         loop {
             if self.stopped.is_some() {
                 fight.finished = true;
@@ -413,19 +412,19 @@ impl Controller for LogController<'_> {
 /// Two things the log hides are searched: whether a `beforeFight()` hook redrew the start
 /// order *to the same order*, and which symbol runs of `say()` messages were censored (each
 /// censored character costs a random draw). Variants are tried until one replays exactly.
-pub fn replay(record: &FightRecord, catalog: Arc<Catalog>) -> Result<ReplayReport, Divergence> {
+pub fn replay(record: &FightRecord, catalog: &Catalog) -> Result<ReplayReport, Divergence> {
     let setup = check_setup(record)?;
     let mut variants = vec![setup.start_order_redrawn];
     if !setup.start_order_redrawn {
-        let plain = Fight::setup(&fight_spec(record, catalog.clone(), false)?).initial_order;
-        let redrawn = Fight::setup(&fight_spec(record, catalog.clone(), true)?).initial_order;
+        let plain = Fight::setup(&fight_spec(record, catalog, false)?).initial_order;
+        let redrawn = Fight::setup(&fight_spec(record, catalog, true)?).initial_order;
         if plain == redrawn {
             variants.push(true);
         }
     }
     let mut best: Option<Divergence> = None;
     for redraw in variants {
-        match replay_with_choices(record, catalog.clone(), redraw) {
+        match replay_with_choices(record, catalog, redraw) {
             Ok(report) => return Ok(report),
             Err(e) => best = Some(best.map_or(e.clone(), |b| further(b, e))),
         }
@@ -438,13 +437,13 @@ const MAX_CENSORSHIP_RETRIES: usize = 8;
 
 fn replay_with_choices(
     record: &FightRecord,
-    catalog: Arc<Catalog>,
+    catalog: &Catalog,
     redraw: bool,
 ) -> Result<ReplayReport, Divergence> {
     let mut flips = BTreeSet::new();
     let mut best: Option<Divergence> = None;
     for _ in 0..=MAX_CENSORSHIP_RETRIES {
-        let (result, choices) = replay_variant(record, catalog.clone(), redraw, &flips);
+        let (result, choices) = replay_variant(record, catalog, redraw, &flips);
         let error = match result {
             Ok(report) => return Ok(report),
             Err(e) => e,
@@ -477,7 +476,7 @@ fn further(a: Divergence, b: Divergence) -> Divergence {
 
 fn replay_variant(
     record: &FightRecord,
-    catalog: Arc<Catalog>,
+    catalog: &Catalog,
     redraw: bool,
     flips: &BTreeSet<(usize, usize)>,
 ) -> (Result<ReplayReport, Divergence>, Vec<(usize, usize)>) {

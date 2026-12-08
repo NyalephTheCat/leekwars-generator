@@ -2,7 +2,7 @@
 
 use std::collections::VecDeque;
 
-use crate::grid::{CELL_COUNT, CellId, Grid};
+use crate::grid::{CELL_COUNT, CellId};
 use crate::map::Map;
 
 /// Neighbour offsets in search order: south, west, north, east (§1.5).
@@ -35,40 +35,105 @@ pub fn astar_path(
     astar_search(map, start, ends, ignored).path
 }
 
+/// Per-thread A\* state, reused across searches: generation stamps replace clearing.
+struct Scratch {
+    generation: u32,
+    visited: [u32; CELL_COUNT],
+    closed: [u32; CELL_COUNT],
+    cost: [u32; CELL_COUNT],
+    parent: [u16; CELL_COUNT],
+    heap: Heap,
+}
+
+thread_local! {
+    static SCRATCH: std::cell::RefCell<Box<Scratch>> = std::cell::RefCell::new(Box::new(Scratch {
+        generation: 0,
+        visited: [0; CELL_COUNT],
+        closed: [0; CELL_COUNT],
+        cost: [0; CELL_COUNT],
+        parent: [0; CELL_COUNT],
+        heap: Heap::default(),
+    }));
+}
+
 /// [`astar_path`], also reporting how many cells the search closed.
 pub fn astar_search(map: &Map, start: CellId, ends: &[CellId], ignored: &[CellId]) -> PathSearch {
-    let mut searched = 0;
     if ends.is_empty() || ends.contains(&start) {
         return PathSearch {
             path: None,
-            searched,
+            searched: 0,
         };
     }
-    let grid = map.grid();
-    let mut cost = [0u32; CELL_COUNT];
-    let mut parent: [Option<CellId>; CELL_COUNT] = [None; CELL_COUNT];
-    let mut visited = [false; CELL_COUNT];
-    let mut closed = [false; CELL_COUNT];
-    let mut heap = Heap::default();
-    visited[start.index()] = true;
-    heap.push(start, 0);
+    SCRATCH.with(|scratch| match scratch.try_borrow_mut() {
+        Ok(mut scratch) => search(&mut scratch, map, start, ends, ignored),
+        // Re-entrant call (not expected): use a fresh state.
+        Err(_) => search(
+            &mut Box::new(Scratch {
+                generation: 0,
+                visited: [0; CELL_COUNT],
+                closed: [0; CELL_COUNT],
+                cost: [0; CELL_COUNT],
+                parent: [0; CELL_COUNT],
+                heap: Heap::default(),
+            }),
+            map,
+            start,
+            ends,
+            ignored,
+        ),
+    })
+}
 
-    while let Some(u) = heap.pop() {
-        if closed[u.index()] {
+fn search(
+    s: &mut Scratch,
+    map: &Map,
+    start: CellId,
+    ends: &[CellId],
+    ignored: &[CellId],
+) -> PathSearch {
+    let grid = map.grid();
+    s.generation = s.generation.wrapping_add(1);
+    if s.generation == 0 {
+        s.visited = [0; CELL_COUNT];
+        s.closed = [0; CELL_COUNT];
+        s.generation = 1;
+    }
+    let generation = s.generation;
+    let end_coordinates: smallvec::SmallVec<[(i16, i16); 4]> = ends
+        .iter()
+        .map(|&e| {
+            let g = grid.geometry(e);
+            (g.x, g.y)
+        })
+        .collect();
+    let heuristic = |cell: CellId| -> u32 {
+        let g = grid.geometry(cell);
+        end_coordinates
+            .iter()
+            .map(|&(x, y)| (g.x - x).unsigned_abs() as u32 + (g.y - y).unsigned_abs() as u32)
+            .min()
+            .unwrap_or(0)
+    };
+    let mut searched = 0;
+    s.heap.slots.clear();
+    s.visited[start.index()] = generation;
+    s.cost[start.index()] = 0;
+    s.heap.push(start, 0);
+
+    while let Some(u) = s.heap.pop() {
+        if s.closed[u.index()] == generation {
             continue;
         }
-        closed[u.index()] = true;
+        s.closed[u.index()] = generation;
         searched += 1;
 
         if ends.contains(&u) {
-            let mut path = Vec::with_capacity(cost[u.index()] as usize);
+            let length = s.cost[u.index()];
+            let mut path = Vec::with_capacity(length as usize);
             let mut cell = u;
-            for _ in 0..cost[u.index()] {
+            for _ in 0..length {
                 path.push(cell);
-                match parent[cell.index()] {
-                    Some(p) => cell = p,
-                    None => break,
-                }
+                cell = CellId(s.parent[cell.index()]);
             }
             path.reverse();
             if let Some(&last) = path.last()
@@ -83,22 +148,19 @@ pub fn astar_search(map: &Map, start: CellId, ends: &[CellId], ignored: &[CellId
             };
         }
 
-        let next_cost = cost[u.index()] + 1;
-        for (dx, dy) in SEARCH_ORDER {
-            let Some(c) = grid.offset(u, dx, dy) else {
-                continue;
-            };
-            if closed[c.index()] || !map.is_walkable(c) {
+        let next_cost = s.cost[u.index()] + 1;
+        for c in grid.search_neighbours(u).iter().flatten().copied() {
+            if s.closed[c.index()] == generation || !map.is_walkable(c) {
                 continue;
             }
             if map.occupant(c).is_some() && !ignored.contains(&c) && !ends.contains(&c) {
                 continue;
             }
-            if !visited[c.index()] || next_cost < cost[c.index()] {
-                cost[c.index()] = next_cost;
-                parent[c.index()] = Some(u);
-                visited[c.index()] = true;
-                heap.push(c, next_cost + heuristic(grid, c, ends));
+            if s.visited[c.index()] != generation || next_cost < s.cost[c.index()] {
+                s.cost[c.index()] = next_cost;
+                s.parent[c.index()] = u.0;
+                s.visited[c.index()] = generation;
+                s.heap.push(c, next_cost + heuristic(c));
             }
         }
     }
@@ -106,14 +168,6 @@ pub fn astar_search(map: &Map, start: CellId, ends: &[CellId], ignored: &[CellId
         path: None,
         searched,
     }
-}
-
-/// Minimum Manhattan distance from `cell` to `ends`.
-fn heuristic(grid: &Grid, cell: CellId, ends: &[CellId]) -> u32 {
-    ends.iter()
-        .map(|&end| grid.distance(cell, end))
-        .min()
-        .unwrap_or(0)
 }
 
 /// The cells of `wanted` reachable from `start`, in `wanted`'s order (§11.3, "reachable

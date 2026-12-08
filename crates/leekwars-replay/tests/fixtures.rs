@@ -36,7 +36,7 @@ fn every_fixture_replays_exactly() {
     let catalog = std::sync::Arc::new(leekwars_engine::catalog::Catalog::new(&data));
     for (name, json) in FIXTURES {
         let record = FightRecord::from_json(json.as_bytes()).unwrap();
-        if let Err(e) = leekwars_replay::replay(&record, catalog.clone()) {
+        if let Err(e) = leekwars_replay::replay(&record, &catalog) {
             panic!("{name}: {e}");
         }
     }

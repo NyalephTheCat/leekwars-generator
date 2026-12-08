@@ -123,6 +123,51 @@ impl Map {
         self.components[cell.index()]
     }
 
+    /// Whether all `cells` (walkable) are in one connected walkable region: a flood fill from
+    /// the first that stops once every other cell is reached. Same answer as comparing
+    /// [`Map::component`]s after [`Map::compute_components`], without numbering everything.
+    pub fn connects(&self, cells: &[CellId]) -> bool {
+        let Some((&first, rest)) = cells.split_first() else {
+            return true;
+        };
+        let grid = self.grid;
+        let mut seen = [false; CELL_COUNT];
+        let mut wanted = [false; CELL_COUNT];
+        let mut missing = 0usize;
+        for &c in rest {
+            if c != first && !wanted[c.index()] {
+                wanted[c.index()] = true;
+                missing += 1;
+            }
+        }
+        if missing == 0 {
+            return true;
+        }
+        let mut stack = [CellId(0); CELL_COUNT];
+        let mut len = 1;
+        stack[0] = first;
+        seen[first.index()] = true;
+        while len > 0 {
+            len -= 1;
+            let cell = stack[len];
+            for &n in grid.search_neighbours(cell).iter().flatten() {
+                if seen[n.index()] || !self.walkable[n.index()] {
+                    continue;
+                }
+                seen[n.index()] = true;
+                if wanted[n.index()] {
+                    missing -= 1;
+                    if missing == 0 {
+                        return true;
+                    }
+                }
+                stack[len] = n;
+                len += 1;
+            }
+        }
+        false
+    }
+
     /// Numbers the connected components (depth-first, cells in number order).
     pub fn compute_components(&mut self) {
         let grid = self.grid;

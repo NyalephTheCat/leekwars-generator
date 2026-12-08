@@ -11,7 +11,7 @@ mod los;
 mod path;
 mod range;
 
-pub use area::{Roster, area_cells, area_factor, first_entity};
+pub use area::{AreaCells, Roster, area_cells, area_factor, first_entity};
 pub use forced::{attract_destination, push_destination, repel_destination};
 pub use los::{attack_line_of_sight, line_of_sight};
 pub use path::{PathSearch, astar_path, astar_search, reachable_cells};

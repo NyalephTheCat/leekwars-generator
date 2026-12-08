@@ -17,7 +17,7 @@ fn fid(id: EntityId) -> i32 {
     i32::from(id.0)
 }
 
-impl Fight {
+impl Fight<'_> {
     /// Zone radius of an awakening plant.
     fn plant_zone(&self, plant: EntityId) -> i32 {
         self.entity(plant)
@@ -26,8 +26,18 @@ impl Fight {
             .map_or(0, |t| t.zone)
     }
 
+    /// Whether any plant exists (awakening checks are skipped otherwise: most fights have none).
+    fn has_plants(&self) -> bool {
+        self.entities
+            .iter()
+            .any(|e| e.kind == leekwars_data::EntityType::Plant)
+    }
+
     /// Living awakening plants with a cell, other than `mover`, in all-entities order.
     fn awake_candidates(&self, mover: EntityId) -> Vec<EntityId> {
+        if !self.has_plants() {
+            return Vec::new();
+        }
         self.all_entities_by_team()
             .into_iter()
             .filter(|&p| {
@@ -174,7 +184,8 @@ impl Fight {
         ctl: &mut dyn Controller,
     ) -> i32 {
         let code = |r: UseResult| i64::from(r) as i32;
-        let Some(attack) = self.catalog.chip(chip).cloned() else {
+        let catalog = self.catalog;
+        let Some(attack) = catalog.chip(chip) else {
             return code(UseResult::InvalidTarget);
         };
         if !self.can_act(caster) {

@@ -44,3 +44,17 @@ special shapes) from a fixed table; entities start on their own cells; the obsta
 the theme are still drawn so later draws stay aligned, and the map's own theme wins (unless
 the context imposes one). The graal mob's ally area skips crystals.
 
+## G-007 — Fast profile: same rules, no log, for now · 2026-12-08
+
+The `Exact`/`Fast` split (project decision D-007) starts as a runtime switch: `Fight::log_enabled`.
+With the log off the engine runs the very same rules and random draws, so the fast mode is exact
+by construction; it already reaches 2× the C port on all threads. A type-level profile and
+genuine shortcuts (with statistical equivalence tests) come only if profiling shows they pay.
+
+## G-008 — Java oracle deferred to the LeekScript phase · 2026-12-08
+
+The replay of 2,696 real fights already checks the random generator, Java numerics and every
+rule exercised by real fights. The official generator only runs LeekScript AIs, so a
+scenario-level oracle comparison needs our LeekScript engine: the fetch-and-patch Java oracle
+is built with it (P2), not before.
+

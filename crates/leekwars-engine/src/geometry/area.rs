@@ -48,16 +48,16 @@ pub fn area_cells<R: Roster + ?Sized>(
     target: CellId,
     caster: Option<EntityId>,
     roster: &R,
-) -> Vec<CellId> {
+) -> AreaCells {
     match attack.area {
-        Area::Point => vec![target],
+        Area::Point => smallvec::smallvec![target],
         Area::LaserLine => laser_line(map, attack, launch, target),
         Area::FirstInline => first_entity(map, launch, target, attack.min_range, attack.max_range)
             .into_iter()
             .collect(),
         Area::Enemies | Area::Allies => {
             let Some(caster) = caster else {
-                return Vec::new();
+                return AreaCells::new();
             };
             let team = roster.team(caster);
             let allies = attack.area == Area::Allies;
@@ -75,9 +75,9 @@ pub fn area_cells<R: Roster + ?Sized>(
         }
         area => {
             let grid = map.grid();
-            mask(area)
-                .into_iter()
-                .filter_map(|(ox, oy)| grid.offset(target, ox, oy))
+            cached_mask(area)
+                .iter()
+                .filter_map(|&(ox, oy)| grid.offset(target, ox, oy))
                 .filter(|&cell| map.is_walkable(cell))
                 .collect()
         }
@@ -122,7 +122,7 @@ pub fn first_entity(map: &Map, from: CellId, target: CellId, min: u8, max: u8) -
 
 /// Laser line (§5.3): from the launch cell along its row or column toward the target, for the
 /// attack's whole range.
-fn laser_line(map: &Map, attack: &AttackGeometry, launch: CellId, target: CellId) -> Vec<CellId> {
+fn laser_line(map: &Map, attack: &AttackGeometry, launch: CellId, target: CellId) -> AreaCells {
     let grid = map.grid();
     let (lx, ly) = xy(grid, launch);
     let (tx, ty) = xy(grid, target);
@@ -131,9 +131,9 @@ fn laser_line(map: &Map, attack: &AttackGeometry, launch: CellId, target: CellId
     } else if ly == ty {
         (if lx > tx { -1 } else { 1 }, 0)
     } else {
-        return Vec::new();
+        return AreaCells::new();
     };
-    let mut cells = Vec::new();
+    let mut cells = AreaCells::new();
     for i in i32::from(attack.min_range)..=i32::from(attack.max_range) {
         let Some(cell) = grid.offset(launch, i * dx, i * dy) else {
             break;
@@ -156,6 +156,31 @@ fn entities_by_fid(map: &Map) -> Vec<(EntityId, CellId)> {
     entities.sort_by_key(|&(entity, _)| entity);
     entities
 }
+
+/// [`mask`] computed once per area (areas are looked up on every attack).
+fn cached_mask(area: Area) -> &'static [(i32, i32)] {
+    static MASKS: std::sync::OnceLock<Vec<Vec<(i32, i32)>>> = std::sync::OnceLock::new();
+    const AREAS: [Area; 10] = [
+        Area::Circle1,
+        Area::Circle2,
+        Area::Circle3,
+        Area::Plus2,
+        Area::Plus3,
+        Area::X1,
+        Area::X2,
+        Area::X3,
+        Area::Square1,
+        Area::Square2,
+    ];
+    let masks = MASKS.get_or_init(|| AREAS.iter().map(|&a| mask(a)).collect());
+    AREAS
+        .iter()
+        .position(|&a| a == area)
+        .map_or(&[], |i| masks[i].as_slice())
+}
+
+/// Cells of an area (most areas have at most a dozen cells: kept on the stack).
+pub type AreaCells = smallvec::SmallVec<[CellId; 16]>;
 
 /// Offsets of a mask area, in order (§5.2); empty for the other areas.
 fn mask(area: Area) -> Vec<(i32, i32)> {
@@ -384,6 +409,7 @@ mod tests {
                 None,
                 &one_team,
             )
+            .to_vec()
         };
         // Extends past the target up to max range; entities do not stop it.
         map.place(EntityId(1), c(X + 3, Y));
@@ -418,7 +444,8 @@ mod tests {
             c(34, 0),
             None,
             &one_team,
-        );
+        )
+        .to_vec();
         assert_eq!(cells, [c(34, 0)]);
     }
 
@@ -438,6 +465,7 @@ mod tests {
                 None,
                 &one_team,
             )
+            .to_vec()
         };
         // The target's distance does not matter, only its direction.
         assert_eq!(area(&map, c(X + 1, Y), 1, 7), [c(X + 3, Y)]);
@@ -475,6 +503,7 @@ mod tests {
                 caster,
                 &team,
             )
+            .to_vec()
         };
         assert_eq!(
             area(Area::Allies, Some(EntityId(0))),
@@ -504,7 +533,8 @@ mod tests {
             c(0, 0),
             Some(EntityId(0)),
             &Graal,
-        );
+        )
+        .to_vec();
         assert_eq!(cells, [c(20, 0), c(30, 0), c(1, 0), c(10, 0)]);
     }
 

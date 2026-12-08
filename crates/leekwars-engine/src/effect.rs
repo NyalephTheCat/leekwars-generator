@@ -91,6 +91,13 @@ pub struct EffectStore {
 }
 
 impl EffectStore {
+    /// An empty store with room for `n` effects.
+    pub fn with_capacity(n: usize) -> Self {
+        EffectStore {
+            slots: Vec::with_capacity(n),
+        }
+    }
+
     /// Stores an effect.
     pub fn insert(&mut self, effect: EffectInstance) -> EffectKey {
         self.slots.push(Some(effect));

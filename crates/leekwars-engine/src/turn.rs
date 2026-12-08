@@ -3,6 +3,9 @@
 use leekwars_data::{EffectModifiers, EffectType, EntityType, FightType};
 use leekwars_fightlog::Action;
 
+use smallvec::SmallVec;
+
+use crate::effect::EffectKey;
 use crate::fight::{Fight, NewEffect};
 use crate::map::EntityId;
 use crate::stat::FightStat;
@@ -10,10 +13,10 @@ use crate::stat::FightStat;
 /// Plays the AI part of entities' turns.
 pub trait Controller {
     /// Plays the AI turn of `entity` (it is the current entity).
-    fn play_turn(&mut self, fight: &mut Fight, entity: EntityId);
+    fn play_turn(&mut self, fight: &mut Fight<'_>, entity: EntityId);
 
     /// Plays the AI of an awakening plant woken by `trigger` (mid-move or mid-attack).
-    fn awaken(&mut self, fight: &mut Fight, plant: EntityId, trigger: EntityId) {
+    fn awaken(&mut self, fight: &mut Fight<'_>, plant: EntityId, trigger: EntityId) {
         let _ = (fight, plant, trigger);
     }
 }
@@ -23,14 +26,14 @@ pub trait Controller {
 pub struct Passive;
 
 impl Controller for Passive {
-    fn play_turn(&mut self, _fight: &mut Fight, _entity: EntityId) {}
+    fn play_turn(&mut self, _fight: &mut Fight<'_>, _entity: EntityId) {}
 }
 
 fn fid(id: EntityId) -> i32 {
     i32::from(id.0)
 }
 
-impl Fight {
+impl Fight<'_> {
     /// Runs the fight to its end.
     pub fn run(&mut self, controller: &mut dyn Controller) {
         while !self.finished && self.order.turn() <= self.max_turns {
@@ -61,7 +64,7 @@ impl Fight {
             self.entity_mut(id).tick_cooldowns();
         }
         // Periodic effects on the entity.
-        let snapshot = self.entity(id).effects.clone();
+        let snapshot: SmallVec<[EffectKey; 16]> = SmallVec::from_slice(&self.entity(id).effects);
         for key in snapshot {
             let Some(effect) = self.effects.get(key) else {
                 continue;
@@ -85,7 +88,8 @@ impl Fight {
         }
         if self.entity(id).is_alive() {
             // Non-periodic effects the entity cast.
-            let launched = self.entity(id).launched.clone();
+            let launched: SmallVec<[EffectKey; 16]> =
+                SmallVec::from_slice(&self.entity(id).launched);
             for key in launched {
                 let Some(effect) = self.effects.get_mut(key) else {
                     continue;
@@ -128,7 +132,7 @@ impl Fight {
 
     /// Propagation at the end of a turn (effects spec §6.3).
     fn propagate_effects(&mut self, id: EntityId) {
-        let carried: Vec<_> = self.entity(id).effects.clone();
+        let carried: SmallVec<[EffectKey; 16]> = SmallVec::from_slice(&self.entity(id).effects);
         for key in carried {
             let Some(effect) = self.effects.get(key).cloned() else {
                 continue;
@@ -137,7 +141,8 @@ impl Fight {
                 continue;
             }
             let jet = self.rng.next_f64();
-            let Some(attack) = effect.item.and_then(|i| self.catalog.item(i.id)).cloned() else {
+            let catalog = self.catalog;
+            let Some(attack) = effect.item.and_then(|i| catalog.item(i.id)) else {
                 continue;
             };
             let (Some(prop), Some(orig)) = (attack.effects.first(), attack.effects.get(1)) else {

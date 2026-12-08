@@ -76,13 +76,15 @@ pub fn attack_line_of_sight(map: &Map, attack: &AttackGeometry, from: CellId, to
     if !attack.needs_los {
         return true;
     }
-    let mut ignored = vec![from];
+    let mut ignored = [from, from];
+    let mut count = 1;
     if attack.area == Area::FirstInline
         && let Some(first) = first_entity(map, from, to, attack.min_range, attack.max_range)
     {
-        ignored.push(first);
+        ignored[1] = first;
+        count = 2;
     }
-    line_of_sight(map, from, to, &ignored)
+    line_of_sight(map, from, to, &ignored[..count])
 }
 
 #[cfg(test)]
