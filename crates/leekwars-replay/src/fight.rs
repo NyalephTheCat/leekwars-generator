@@ -1,5 +1,6 @@
 //! Full replay: the engine plays the fight, the log provides the AI decisions.
 
+use std::collections::BTreeSet;
 use std::sync::Arc;
 
 use leekwars_engine::catalog::Catalog;
@@ -11,7 +12,7 @@ use leekwars_engine::stat::{FightStat, StatVec};
 use leekwars_engine::turn::Controller;
 use leekwars_fightlog::{Action, FightRecord};
 
-use crate::{Divergence, check_setup};
+use crate::{Divergence, check_setup, fixed_map};
 
 /// How far a replay went.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -67,6 +68,39 @@ fn first_mismatch(expected: &[Action], actual: &[Action]) -> Option<ActionMismat
     })
 }
 
+/// Weapons (item ids) an entity is seen with in a log, first seen first: weapon effects it
+/// casts on itself (passives) and weapons it equips during its turns.
+fn weapons_seen(record: &FightRecord, catalog: &Catalog, entity: i32) -> Vec<i32> {
+    let mut weapons = Vec::new();
+    let mut current = None;
+    for action in &record.data.actions {
+        let item = match action {
+            Action::EntityTurn { entity } => {
+                current = Some(*entity);
+                None
+            }
+            Action::AddEffect {
+                source: leekwars_fightlog::EffectSource::Weapon,
+                item,
+                caster,
+                target,
+                ..
+            } if *caster == entity && *target == entity => Some(*item),
+            Action::SetWeapon { weapon } if current == Some(entity) => {
+                catalog.weapon_by_template(*weapon)
+            }
+            _ => None,
+        };
+        if let Some(item) = item
+            && catalog.weapon(item).is_some()
+            && !weapons.contains(&item)
+        {
+            weapons.push(item);
+        }
+    }
+    weapons
+}
+
 /// The fight described by a record, ready to start.
 pub fn fight_spec(
     record: &FightRecord,
@@ -98,7 +132,23 @@ pub fn fight_spec(
         .iter()
         .map(|e| {
             let mut base = StatVec::ZERO;
-            base[FightStat::Life] = e.life;
+            // A dead-at-start entity's max life is host data the snapshot does not show; its
+            // resurrection, if any, reveals it.
+            base[FightStat::Life] = if e.life > 0 {
+                e.life
+            } else {
+                record
+                    .data
+                    .actions
+                    .iter()
+                    .find_map(|a| match a {
+                        Action::Resurrection {
+                            target, max_life, ..
+                        } if *target == e.id => i32::try_from(*max_life).ok(),
+                        _ => None,
+                    })
+                    .unwrap_or(0)
+            };
             base[FightStat::Strength] = e.strength;
             base[FightStat::Wisdom] = e.wisdom;
             base[FightStat::Agility] = e.agility;
@@ -110,12 +160,17 @@ pub fn fight_spec(
             base[FightStat::Ram] = e.ram;
             base[FightStat::Tp] = e.tp;
             base[FightStat::Mp] = e.mp;
-            let (weapons, chips) = e.equipment.as_ref().map_or((Vec::new(), Vec::new()), |eq| {
-                (
-                    eq.weapons.iter().map(|w| i32::from(w.raw())).collect(),
-                    eq.chips.iter().map(|c| i32::from(c.raw())).collect(),
-                )
-            });
+            let (weapons, chips) = e.equipment.as_ref().map_or_else(
+                // Mobs, turrets and chests come without equipment in records: their weapons
+                // are learned from the log (needed for weapon passives).
+                || (weapons_seen(record, &catalog, e.id), Vec::new()),
+                |eq| {
+                    (
+                        eq.weapons.iter().map(|w| i32::from(w.raw())).collect(),
+                        eq.chips.iter().map(|c| i32::from(c.raw())).collect(),
+                    )
+                },
+            );
             EntitySpec {
                 real_id: 0,
                 kind: e.entity_type(),
@@ -126,8 +181,13 @@ pub fn fight_spec(
                 base,
                 weapons,
                 chips,
-                dead: false,
+                dead: e.life <= 0,
                 loot: loot(e.id),
+                // Chests have no start cell on fixed maps: the generator draws one.
+                cell: e
+                    .cell
+                    .filter(|_| e.entity_type() != leekwars_data::EntityType::Chest)
+                    .and_then(|c| Grid::standard().cell(c as i32)),
             }
         })
         .collect();
@@ -138,6 +198,7 @@ pub fn fight_spec(
         context: record.context,
         entities,
         redraw_start_order,
+        fixed_map: fixed_map(record),
     })
 }
 
@@ -159,7 +220,13 @@ const MIN_CENSORED_RUN: usize = 3;
 /// original words are unknown, so a maximal run of symbols counts as censored when it is not
 /// glued to a letter, is at least [`MIN_CENSORED_RUN`] long, and drawing that many values
 /// reproduces it exactly.
-fn consume_censorship(rng: &mut leekwars_engine::rng::FightRng, message: &str) {
+fn consume_censorship(
+    rng: &mut leekwars_engine::rng::FightRng,
+    message: &str,
+    at: usize,
+    flips: &BTreeSet<(usize, usize)>,
+    choices: &mut Vec<(usize, usize)>,
+) {
     let units: Vec<u16> = message.encode_utf16().collect();
     let is_letter = |u: Option<&u16>| {
         u.and_then(|&u| char::from_u32(u32::from(u)))
@@ -186,7 +253,12 @@ fn consume_censorship(rng: &mut leekwars_engine::rng::FightRng, message: &str) {
             .iter()
             .all(|&u| CENSOR_SYMBOLS[trial.int(0, 4) as usize] == u);
         if reproduced {
-            *rng = trial;
+            // A run that the generator reproduces is a guess: record it so that a divergence
+            // later can be retried with the other reading (genuine punctuation).
+            choices.push((at, start));
+            if !flips.contains(&(at, start)) {
+                *rng = trial;
+            }
         }
     }
 }
@@ -195,6 +267,10 @@ fn consume_censorship(rng: &mut leekwars_engine::rng::FightRng, message: &str) {
 struct LogController<'a> {
     record: &'a [Action],
     stopped: Option<Divergence>,
+    /// Censorship guesses to read the other way: (log index of the say, run start).
+    flips: &'a BTreeSet<(usize, usize)>,
+    /// Censorship guesses made.
+    choices: Vec<(usize, usize)>,
 }
 
 impl LogController<'_> {
@@ -240,15 +316,24 @@ impl LogController<'_> {
                     .chip(id)
                     .is_some_and(|c| c.has_effect(leekwars_data::EffectType::Resurrect))
                 {
-                    // The target is only named by the RESURRECT action that follows.
-                    let target = self.record[before..].iter().find_map(|a| match a {
-                        Action::Resurrection { target, .. } => Some(*target),
-                        _ => None,
-                    });
-                    let Some(target) = target else {
-                        return self.stop("resurrection without a RESURRECT action");
-                    };
-                    fight.resurrect(entity, EntityId(target as u16), cell, id, self);
+                    // `resurrect()` names its target in the RESURRECT action that follows the
+                    // chip use (after any critical heal); without one, the AI used the chip as a
+                    // plain chip, which spends it for nothing.
+                    let target = self.record[before + 1..]
+                        .iter()
+                        .find(|a| !matches!(a, Action::Care { .. }))
+                        .and_then(|a| match a {
+                            Action::Resurrection { target, .. } => Some(*target),
+                            _ => None,
+                        });
+                    match target {
+                        Some(target) => {
+                            fight.resurrect(entity, EntityId(target as u16), cell, id, self);
+                        }
+                        None => {
+                            fight.use_chip(entity, id, cell, self);
+                        }
+                    }
                 } else {
                     fight.use_chip(entity, id, cell, self);
                 }
@@ -264,7 +349,8 @@ impl LogController<'_> {
                     && fight.entity(entity).tp() >= 1
                     && fight.entity(entity).says < 2
                 {
-                    consume_censorship(&mut fight.rng, &message);
+                    let at = fight.log.len();
+                    consume_censorship(&mut fight.rng, &message, at, self.flips, &mut self.choices);
                 }
                 fight.say(entity, &message);
             }
@@ -324,23 +410,61 @@ impl Controller for LogController<'_> {
 
 /// Replays a whole fight and compares every action with the record.
 ///
-/// The log cannot tell whether a `beforeFight()` hook redrew the start order *to the same
-/// order*; when the plain variant diverges, the redrawn one is tried too.
+/// Two things the log hides are searched: whether a `beforeFight()` hook redrew the start
+/// order *to the same order*, and which symbol runs of `say()` messages were censored (each
+/// censored character costs a random draw). Variants are tried until one replays exactly.
 pub fn replay(record: &FightRecord, catalog: Arc<Catalog>) -> Result<ReplayReport, Divergence> {
     let setup = check_setup(record)?;
-    let first = replay_variant(record, catalog.clone(), setup.start_order_redrawn);
-    if first.is_ok() || setup.start_order_redrawn {
-        return first;
+    let mut variants = vec![setup.start_order_redrawn];
+    if !setup.start_order_redrawn {
+        let plain = Fight::setup(&fight_spec(record, catalog.clone(), false)?).initial_order;
+        let redrawn = Fight::setup(&fight_spec(record, catalog.clone(), true)?).initial_order;
+        if plain == redrawn {
+            variants.push(true);
+        }
     }
-    let spec = fight_spec(record, catalog.clone(), true)?;
-    let plain_order = Fight::setup(&fight_spec(record, catalog.clone(), false)?).initial_order;
-    if Fight::setup(&spec).initial_order != plain_order {
-        return first;
+    let mut best: Option<Divergence> = None;
+    for redraw in variants {
+        match replay_with_choices(record, catalog.clone(), redraw) {
+            Ok(report) => return Ok(report),
+            Err(e) => best = Some(best.map_or(e.clone(), |b| further(b, e))),
+        }
     }
-    match replay_variant(record, catalog, true) {
-        Ok(report) => Ok(report),
-        Err(second) => Err(further(first.unwrap_err(), second)),
+    Err(best.expect("at least one variant"))
+}
+
+/// Maximum censorship re-readings tried per start-order variant.
+const MAX_CENSORSHIP_RETRIES: usize = 8;
+
+fn replay_with_choices(
+    record: &FightRecord,
+    catalog: Arc<Catalog>,
+    redraw: bool,
+) -> Result<ReplayReport, Divergence> {
+    let mut flips = BTreeSet::new();
+    let mut best: Option<Divergence> = None;
+    for _ in 0..=MAX_CENSORSHIP_RETRIES {
+        let (result, choices) = replay_variant(record, catalog.clone(), redraw, &flips);
+        let error = match result {
+            Ok(report) => return Ok(report),
+            Err(e) => e,
+        };
+        let index = match &error {
+            Divergence::Action(m) => Some(m.index),
+            _ => None,
+        };
+        best = Some(best.map_or(error.clone(), |b| further(b, error.clone())));
+        let Some(index) = index else { break };
+        let Some(&choice) = choices
+            .iter()
+            .rev()
+            .find(|c| c.0 < index && !flips.contains(*c))
+        else {
+            break;
+        };
+        flips.insert(choice);
     }
+    Err(best.expect("at least one attempt"))
 }
 
 /// The divergence that got further into the log.
@@ -355,15 +479,21 @@ fn replay_variant(
     record: &FightRecord,
     catalog: Arc<Catalog>,
     redraw: bool,
-) -> Result<ReplayReport, Divergence> {
-    let spec = fight_spec(record, catalog, redraw)?;
+    flips: &BTreeSet<(usize, usize)>,
+) -> (Result<ReplayReport, Divergence>, Vec<(usize, usize)>) {
+    let spec = match fight_spec(record, catalog, redraw) {
+        Ok(spec) => spec,
+        Err(e) => return (Err(e), Vec::new()),
+    };
     let actions = &record.data.actions;
     let mut fight = Fight::setup(&spec);
     // `beforeFight()` errors come before START_FIGHT.
-    let start = actions
-        .iter()
-        .position(|a| matches!(a, Action::StartFight))
-        .ok_or_else(|| Divergence::InvalidRecord("no START_FIGHT".into()))?;
+    let Some(start) = actions.iter().position(|a| matches!(a, Action::StartFight)) else {
+        return (
+            Err(Divergence::InvalidRecord("no START_FIGHT".into())),
+            Vec::new(),
+        );
+    };
     for action in &actions[..start] {
         if let Action::Bug { entity } = action {
             fight.ai_error(EntityId(*entity as u16));
@@ -373,22 +503,32 @@ fn replay_variant(
     let mut controller = LogController {
         record: actions,
         stopped: None,
+        flips,
+        choices: Vec::new(),
     };
     fight.run(&mut controller);
-    if let Some(mismatch) = first_mismatch(actions, &fight.log) {
-        // Trailing afterFight() errors are not replayed yet.
-        let only_trailing_bugs = mismatch.index == fight.log.len()
-            && actions[mismatch.index..]
-                .iter()
-                .all(|a| matches!(a, Action::Bug { .. }));
-        if !only_trailing_bugs {
-            return Err(controller
-                .stopped
-                .filter(|_| mismatch.index >= fight.log.len())
-                .unwrap_or(Divergence::Action(mismatch)));
+    let result = match first_mismatch(actions, &fight.log) {
+        Some(mismatch) => {
+            // Trailing afterFight() errors are not replayed yet.
+            let only_trailing_bugs = mismatch.index == fight.log.len()
+                && actions[mismatch.index..]
+                    .iter()
+                    .all(|a| matches!(a, Action::Bug { .. }));
+            if only_trailing_bugs {
+                Ok(ReplayReport {
+                    actions: actions.len(),
+                })
+            } else {
+                Err(controller
+                    .stopped
+                    .clone()
+                    .filter(|_| mismatch.index >= fight.log.len())
+                    .unwrap_or(Divergence::Action(mismatch)))
+            }
         }
-    }
-    Ok(ReplayReport {
-        actions: actions.len(),
-    })
+        None => Ok(ReplayReport {
+            actions: actions.len(),
+        }),
+    };
+    (result, controller.choices)
 }

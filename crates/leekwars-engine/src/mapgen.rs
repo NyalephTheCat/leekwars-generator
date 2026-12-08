@@ -23,6 +23,21 @@ pub struct Placement {
     pub entity: EntityId,
     /// Its type (chests and turrets have their own placement rules).
     pub kind: EntityType,
+    /// Its own cell on a fixed map.
+    pub cell: Option<CellId>,
+    /// Starts dead (not placed on fixed maps).
+    pub dead: bool,
+}
+
+/// A fixed map (boss arenas): obstacles by id, the map's own theme.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct FixedMap {
+    /// Map id.
+    pub id: u32,
+    /// Obstacles: anchor cell and obstacle id, in placement order.
+    pub obstacles: Vec<(CellId, i32)>,
+    /// Theme the map imposes.
+    pub theme: i32,
 }
 
 /// What to generate.
@@ -81,6 +96,61 @@ pub fn generate(rng: &mut FightRng, request: &MapRequest<'_>) -> GeneratedMap {
         cells,
         obstacle_count,
         attempts,
+    }
+}
+
+/// Builds a fixed map and places the entities on their own cells (setup spec, fixed maps):
+/// the obstacle count and the theme are still drawn so later draws stay aligned.
+pub fn generate_fixed(
+    rng: &mut FightRng,
+    request: &MapRequest<'_>,
+    fixed: &FixedMap,
+) -> GeneratedMap {
+    let obstacle_count = rng.int(30, 80);
+    let mut map = Map::new();
+    map.id = fixed.id;
+    for &(cell, id) in &fixed.obstacles {
+        map.place_fixed_obstacle(cell, id);
+    }
+    let two_sides = request.teams.len() == 2;
+    let mut cells = Vec::new();
+    for (team, entities) in request.teams.iter().enumerate() {
+        for placement in entities {
+            if placement.dead {
+                cells.push((placement.entity, None));
+                continue;
+            }
+            let part = if team == 0 { 1 } else { 4 };
+            let mut cell = match placement.cell {
+                Some(c) if fixed.id != 0 => Some(c),
+                _ if two_sides => random_cell_in_part(rng, &map, part),
+                _ => random_cell(rng, &map),
+            };
+            if two_sides && !cell.is_some_and(|c| map.is_available(c)) {
+                cell = random_cell_in_part(rng, &map, part);
+            }
+            if !cell.is_some_and(|c| map.is_available(c)) {
+                cell = random_cell(rng, &map);
+            }
+            let cell = cell.filter(|&c| map.is_available(c));
+            if let Some(c) = cell {
+                map.place(placement.entity, c);
+            }
+            cells.push((placement.entity, cell));
+        }
+    }
+    map.compute_components();
+    rng.int(0, 4);
+    map.theme = match request.context {
+        FightContext::Test => -1,
+        FightContext::Tournament => 5,
+        _ => fixed.theme,
+    };
+    GeneratedMap {
+        map,
+        cells,
+        obstacle_count,
+        attempts: 1,
     }
 }
 

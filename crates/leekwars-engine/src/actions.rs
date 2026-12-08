@@ -38,6 +38,21 @@ fn code(result: UseResult) -> i32 {
     i64::from(result) as i32
 }
 
+/// Teams and names of the fight's entities, for entity-based areas.
+struct FightRoster<'a>(&'a [Entity]);
+
+impl geometry::Roster for FightRoster<'_> {
+    fn team(&self, entity: EntityId) -> usize {
+        self.0[usize::from(entity.0)].team
+    }
+
+    /// The graal mob's ally area skips the crystals (attacks spec §5.6).
+    fn excluded_from_allies(&self, caster: EntityId, entity: EntityId) -> bool {
+        self.0[usize::from(caster.0)].name == "graal"
+            && self.0[usize::from(entity.0)].name.contains("crystal")
+    }
+}
+
 impl Fight {
     /// Whether an entity may act now: it is the current entity, or the awakening plant.
     pub fn can_act(&self, id: EntityId) -> bool {
@@ -255,11 +270,14 @@ impl Fight {
             return;
         };
         let geometry = geometry_of(attack);
-        let cells = {
-            let entities = &self.entities;
-            let roster = |e: EntityId| entities[usize::from(e.0)].team;
-            geometry::area_cells(&self.map, &geometry, launch, target, Some(caster), &roster)
-        };
+        let cells = geometry::area_cells(
+            &self.map,
+            &geometry,
+            launch,
+            target,
+            Some(caster),
+            &FightRoster(&self.entities),
+        );
         let mut targets: Vec<(EntityId, f64)> = Vec::new();
         for cell in cells {
             if let Some(e) = self.map.occupant(cell)

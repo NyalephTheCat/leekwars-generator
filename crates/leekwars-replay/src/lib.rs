@@ -14,7 +14,7 @@ use std::collections::BTreeMap;
 
 use leekwars_engine::grid::CellId;
 use leekwars_engine::map::EntityId;
-use leekwars_engine::mapgen::{self, MapRequest, Placement};
+use leekwars_engine::mapgen::{self, FixedMap, MapRequest, Placement};
 use leekwars_engine::rng::FightRng;
 use leekwars_engine::start_order::{self, Contender};
 use leekwars_fightlog::{Entity, FightRecord};
@@ -97,12 +97,24 @@ fn entity_id(e: &Entity) -> Result<EntityId, Divergence> {
         .map_err(|_| Divergence::InvalidRecord(format!("entity id {}", e.id)))
 }
 
+/// The fixed map of a record, if it uses one.
+pub fn fixed_map(record: &FightRecord) -> Option<FixedMap> {
+    let map = &record.data.map;
+    let id = u32::try_from(map.id?).ok()?;
+    let grid = leekwars_engine::grid::Grid::standard();
+    Some(FixedMap {
+        id,
+        obstacles: map
+            .obstacle_cells()
+            .filter_map(|(cell, obstacle)| Some((grid.cell(cell as i32)?, obstacle)))
+            .collect(),
+        theme: map.kind,
+    })
+}
+
 /// Regenerates the map, the initial cells, the map theme and the start order from the record's
 /// seed, and compares them with the log.
 pub fn check_setup(record: &FightRecord) -> Result<SetupReport, Divergence> {
-    if record.data.map.id.is_some() {
-        return Err(Divergence::Unsupported("fixed map".into()));
-    }
     let seed = i32::try_from(record.seed)
         .map_err(|_| Divergence::InvalidRecord(format!("seed {}", record.seed)))?;
     let entities = initial_entities(record);
@@ -113,27 +125,42 @@ pub fn check_setup(record: &FightRecord) -> Result<SetupReport, Divergence> {
         teams.entry(e.team).or_default().push(Placement {
             entity: entity_id(e)?,
             kind: e.entity_type(),
+            // Chests have no start cell on fixed maps: the generator draws one.
+            cell: e
+                .cell
+                .filter(|_| e.entity_type() != leekwars_data::EntityType::Chest)
+                .and_then(|c| leekwars_engine::grid::Grid::standard().cell(c as i32)),
+            dead: e.life <= 0,
         });
     }
     let team_numbers: Vec<i32> = teams.keys().copied().collect();
     let teams: Vec<Vec<Placement>> = teams.into_values().collect();
 
     let mut rng = FightRng::new(seed);
-    let generated = mapgen::generate(
-        &mut rng,
-        &MapRequest {
-            fight_type: record.fight_type,
-            context: record.context,
-            teams: &teams,
-        },
-    );
+    let request = MapRequest {
+        fight_type: record.fight_type,
+        context: record.context,
+        teams: &teams,
+    };
+    let fixed = fixed_map(record);
+    let generated = match &fixed {
+        Some(fixed) => mapgen::generate_fixed(&mut rng, &request, fixed),
+        None => mapgen::generate(&mut rng, &request),
+    };
 
-    // Obstacles.
+    // Obstacles: anchors with their size (random maps) or obstacle id (fixed maps).
     let expected: BTreeMap<u32, i32> = record.data.map.obstacle_cells().collect();
     let actual: BTreeMap<u32, i32> = generated
         .map
         .obstacle_anchors()
-        .map(|(c, size)| (u32::from(c.0), i32::from(size)))
+        .map(|(c, size)| {
+            let value = if fixed.is_some() {
+                i32::from(generated.map.obstacle(c).kind)
+            } else {
+                i32::from(size)
+            };
+            (u32::from(c.0), value)
+        })
         .collect();
     if expected != actual {
         let missing: Vec<_> = expected

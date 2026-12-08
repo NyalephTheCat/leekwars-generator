@@ -153,6 +153,131 @@ impl Map {
     }
 }
 
+/// Size of a fixed-map obstacle id (1: one cell, 2: 2 × 2 block, 3: 3 × 3 block, 4 and 5:
+/// special shapes); `None` for ids without a known size (placed as one cell).
+pub fn obstacle_size(id: i32) -> Option<i8> {
+    Some(match id {
+        5
+        | 20
+        | 21
+        | 22
+        | 32
+        | 38
+        | 40
+        | 41
+        | 42
+        | 48
+        | 50
+        | 53
+        | 55
+        | 57
+        | 59
+        | 62
+        | 63
+        | 66
+        | 80..=84 => 1,
+        2
+        | 4
+        | 10
+        | 11
+        | 12
+        | 14
+        | 15
+        | 17
+        | 18
+        | 19
+        | 23
+        | 25
+        | 31
+        | 33
+        | 34
+        | 37
+        | 43..=47
+        | 49
+        | 52
+        | 54
+        | 56
+        | 58
+        | 61
+        | 64
+        | 65
+        | 68..=79 => 2,
+        51 | 67 => 3,
+        39 => 4,
+        60 => 5,
+        _ => return None,
+    })
+}
+
+impl Map {
+    /// Cells covered by an obstacle of `size` anchored on `anchor` (anchor excluded), in marking
+    /// order; `None` if one of them is off the grid.
+    fn covered_cells(&self, anchor: CellId, size: i8) -> Option<Vec<CellId>> {
+        let grid = self.grid;
+        let cells: Vec<Option<CellId>> = match size {
+            1 => Vec::new(),
+            2 => {
+                let south = grid.neighbour(anchor, Direction::South);
+                vec![
+                    grid.neighbour(anchor, Direction::East),
+                    south,
+                    south.and_then(|s| grid.neighbour(s, Direction::East)),
+                ]
+            }
+            3 => {
+                let mut v = Vec::new();
+                for x in -1..=1 {
+                    for y in -1..=1 {
+                        if x != 0 || y != 0 {
+                            v.push(grid.offset(anchor, x, y));
+                        }
+                    }
+                }
+                v
+            }
+            4 => vec![grid.offset(anchor, -3, 0)],
+            5 => [(0, -1), (0, 3), (2, -1), (2, 0), (2, 3)]
+                .iter()
+                .map(|&(x, y)| grid.offset(anchor, x, y))
+                .collect(),
+            _ => return None,
+        };
+        cells.into_iter().collect()
+    }
+
+    /// Places a fixed-map obstacle by id on a free anchor cell; an obstacle that does not fit
+    /// on the grid is skipped entirely, an unknown id gives a one-cell obstacle.
+    pub fn place_fixed_obstacle(&mut self, anchor: CellId, id: i32) {
+        if !self.is_available(anchor) {
+            return;
+        }
+        let Some(size) = obstacle_size(id) else {
+            self.set_obstacle(anchor, Obstacle { kind: 1, size: 1 });
+            return;
+        };
+        let Some(covered) = self.covered_cells(anchor, size) else {
+            return;
+        };
+        self.set_obstacle(
+            anchor,
+            Obstacle {
+                kind: id as i16,
+                size,
+            },
+        );
+        for (i, cell) in covered.into_iter().enumerate() {
+            let part = if size == 2 { -1 - i as i8 } else { -1 };
+            self.set_obstacle(
+                cell,
+                Obstacle {
+                    kind: 0,
+                    size: part,
+                },
+            );
+        }
+    }
+}
+
 impl Default for Map {
     fn default() -> Self {
         Map::new()

@@ -10,9 +10,10 @@ described in [leekwars-dev](https://github.com/NyalephTheCat/leekwars-dev).
 | [`leekwars-replay`](crates/leekwars-replay) | Replays real fight records through the engine and reports the first divergence | — |
 
 **Status (P1, step 2):** fed the AI decisions of real fights, the engine reproduces their
-action logs exactly — every random draw, critical hit, damage, effect, death and plant
-awakening — for **2,689 of 2,692 random-map fights** of our corpus (solo, farmer, team, battle
-royale, war, chest hunt, colossus). Boss fights (fixed maps) come next.
+action logs exactly — every random draw, critical hit, damage, effect, death, summon and plant
+awakening — for **all 2,696 fights** of our corpus, every fight type (solo, farmer, team,
+battle royale, boss, war, chest hunt, colossus). Next: the Java oracle, a Fast profile and
+benchmarks.
 
 ```sh
 just check          # fmt, clippy, tests, wasm32 build, docs, deny

@@ -8,8 +8,9 @@ use leekwars_fightlog::Action;
 use crate::catalog::Catalog;
 use crate::entity::{Entity, States};
 use crate::fight::{Fight, Team};
+use crate::grid::CellId;
 use crate::map::EntityId;
-use crate::mapgen::{self, MapRequest, Placement};
+use crate::mapgen::{self, FixedMap, MapRequest, Placement};
 use crate::order::Order;
 use crate::start_order::{self, Contender};
 use crate::stat::{FightStat, StatVec};
@@ -39,6 +40,8 @@ pub struct EntitySpec {
     pub dead: bool,
     /// Chest loot, as the host gives it.
     pub loot: Option<serde_json::Value>,
+    /// Its own cell on a fixed map.
+    pub cell: Option<CellId>,
 }
 
 /// Everything needed to start a fight.
@@ -56,6 +59,8 @@ pub struct FightSpec {
     pub entities: Vec<EntitySpec>,
     /// Draw the start order a second time (a `beforeFight()` hook changed a frequency).
     pub redraw_start_order: bool,
+    /// A fixed map, or `None` for a random one.
+    pub fixed_map: Option<FixedMap>,
 }
 
 impl Fight {
@@ -126,18 +131,21 @@ impl Fight {
                     .map(|&m| Placement {
                         entity: m,
                         kind: fight.entity(m).kind,
+                        cell: spec.entities[usize::from(m.0)].cell,
+                        dead: spec.entities[usize::from(m.0)].dead,
                     })
                     .collect()
             })
             .collect();
-        let generated = mapgen::generate(
-            &mut fight.rng,
-            &MapRequest {
-                fight_type: spec.fight_type,
-                context: spec.context,
-                teams: &teams,
-            },
-        );
+        let request = MapRequest {
+            fight_type: spec.fight_type,
+            context: spec.context,
+            teams: &teams,
+        };
+        let generated = match &spec.fixed_map {
+            Some(fixed) => mapgen::generate_fixed(&mut fight.rng, &request, fixed),
+            None => mapgen::generate(&mut fight.rng, &request),
+        };
         fight.map = generated.map;
         for (id, cell) in generated.cells {
             fight.entity_mut(id).cell = cell;

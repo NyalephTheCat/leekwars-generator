@@ -136,3 +136,49 @@ fn replay_other_fight_types() {
         }
     }
 }
+
+/// Debug helper: `FIGHT_ID=… cargo test --release -p leekwars-replay --test private_corpus
+/// debug_fight -- --nocapture` prints one fight's replay outcome and its log up to the
+/// divergence.
+#[test]
+fn debug_fight() {
+    let (Some(id), Some(corpus), Some(catalog)) = (
+        std::env::var("FIGHT_ID")
+            .ok()
+            .and_then(|v| v.parse::<u64>().ok()),
+        corpus(),
+        catalog(),
+    ) else {
+        return;
+    };
+    for record in corpus.records().unwrap() {
+        let record: FightRecord = record.unwrap();
+        if record.id != id {
+            continue;
+        }
+        let result = leekwars_replay::replay(&record, catalog.clone());
+        eprintln!("{result:?}");
+        let upto = match &result {
+            Err(Divergence::Action(m)) => m.index + 3,
+            _ => record.data.actions.len(),
+        };
+        for (i, a) in record.data.actions.iter().enumerate().take(upto) {
+            eprintln!("{i:5} {}", serde_json::to_string(&a.encode()).unwrap());
+        }
+        for e in &record.data.leeks {
+            eprintln!(
+                "entity {} {:?} team {} res {} agi {} sci {} str {} wis {} life {} summon {}",
+                e.id,
+                e.entity_type(),
+                e.team,
+                e.resistance,
+                e.agility,
+                e.science,
+                e.strength,
+                e.wisdom,
+                e.life,
+                e.summon
+            );
+        }
+    }
+}

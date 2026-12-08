@@ -2,7 +2,7 @@
 //! leekwars-core (`cargo xtask fixtures` there).
 
 use leekwars_fightlog::FightRecord;
-use leekwars_replay::{Divergence, check_setup};
+use leekwars_replay::check_setup;
 
 const FIXTURES: &[(&str, &str)] = &[
     ("solo", include_str!("fixtures/solo.json")),
@@ -21,8 +21,6 @@ fn setup_of_every_fight_type() {
         let record = FightRecord::from_json(json.as_bytes()).unwrap();
         match check_setup(&record) {
             Ok(report) => assert!(report.attempts >= 1, "{name}"),
-            // Boss fights use fixed maps, not supported yet.
-            Err(Divergence::Unsupported(_)) if *name == "boss" => {}
             Err(e) => panic!("{name}: {e}"),
         }
     }
@@ -33,13 +31,10 @@ fn setup_of_every_fight_type() {
 const GAME_DATA: &[u8] = include_bytes!("fixtures/game-data.json");
 
 #[test]
-fn every_random_map_fixture_replays_exactly() {
+fn every_fixture_replays_exactly() {
     let data = leekwars_data::GameData::from_json(GAME_DATA).unwrap();
     let catalog = std::sync::Arc::new(leekwars_engine::catalog::Catalog::new(&data));
     for (name, json) in FIXTURES {
-        if *name == "boss" {
-            continue;
-        }
         let record = FightRecord::from_json(json.as_bytes()).unwrap();
         if let Err(e) = leekwars_replay::replay(&record, catalog.clone()) {
             panic!("{name}: {e}");

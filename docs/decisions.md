@@ -29,3 +29,18 @@ summon. Actions that can move entities take `&mut dyn Controller` and call
 `Controller::awaken`; a permutation inside an effect defers its triggers to right after that
 effect, which keeps the generator's order. Walks are logged in pieces cut at zone entries.
 
+## G-005 — The replay supplies host data from the log · 2026-12-08
+
+Fight records omit data the server gives the generator: mob, turret and chest equipment, the
+max life of entities dead at start, chest loot. The replay derives them from the log (weapon
+effects an entity casts on itself and the weapons it equips; the `RESURRECT` action's max life;
+`OPEN_CHEST`). The engine takes them as ordinary fight inputs (`EntitySpec`). On fixed maps,
+chests have no start cell: the generator draws one, and so does the engine.
+
+## G-006 — Fixed maps · 2026-12-08
+
+Boss arenas: obstacles by obstacle id, each id with a size (1 cell, 2 × 2, 3 × 3, or two
+special shapes) from a fixed table; entities start on their own cells; the obstacle count and
+the theme are still drawn so later draws stay aligned, and the map's own theme wins (unless
+the context imposes one). The graal mob's ally area skips crystals.
+
