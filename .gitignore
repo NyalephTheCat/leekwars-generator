@@ -2,3 +2,4 @@ target/
 book/
 .env
 *.tmp
+/oracle/build/

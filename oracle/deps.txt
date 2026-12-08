@@ -1,0 +1,24 @@
+# Dependencies of upstream `src/main` (generator and its leekscript submodule), mirroring the
+# `dependencies` blocks of their build.gradle files. Downloaded from Maven Central into
+# oracle/build/lib and checked by SHA-256.
+#
+# group:artifact:version sha256 [processor]
+#   processor: annotation processor (javac -processorpath), not on the runtime classpath
+#   sha256 "-": declared upstream but unused by src/main; never downloaded
+#
+# jackson-bom 3.0.3
+tools.jackson.core:jackson-core:3.0.3 4149bb2b3bbffb5339089174e26f454081e6a01a104d24b22f78a16b948799eb
+tools.jackson.core:jackson-databind:3.0.3 dfbb79130910decf063125c1e693a39c5ec8fb8b478d7f39671901d47ce7f6a2
+com.fasterxml.jackson.core:jackson-annotations:2.20 959a2ffb2d591436f51f183c6a521fc89347912f711bf0cae008cdf045d95319
+# GraalVM polyglot (JavaScript / Python AIs) and its transitive dependencies. Needed to compile
+# upstream; JS/Python AIs also need upstream's isolate image (libs/), which the oracle omits.
+org.graalvm.polyglot:polyglot:25.1.3 9ff7efeded9107f72d656647c4a775dcb9fe53ed1a27a0a1bb8cee14776cb1c5
+org.graalvm.sdk:collections:25.1.3 ffd397fae7b5cd0ef99b1917081210cec5209c8ea391ca4557d889da638569bd
+org.graalvm.sdk:nativeimage:25.1.3 dc0516fb3007c33ebf0b7c8b654c4a5a8230e974c4b5f98bc67cbbfac725c40a
+org.graalvm.sdk:word:25.1.3 5b4aa7d7ef8d79cc22afaeab7396be832253140dd7758ff0a2ee0de853a6d57a
+org.graalvm.sdk:jniutils:25.1.3 16aecea0047f1ccdddf21c90be4c3dfd20e690dda3d5a7e0743291a246e18564
+org.graalvm.sdk:nativebridge:25.1.3 08a578bbcf2b4d6eca4b7ee8c67b85b5cd88a0e6a918e79fad1c2e759ace707f
+org.graalvm.truffle:truffle-api:25.1.3 6514bf2d6ab58a89b196a5afa30c864eda6a96bb9010885d1c7098c0c9401042
+org.graalvm.truffle:truffle-dsl-processor:25.1.3 dbbb726a366cf52d2a1014bebc803208c224cacac2737c683475a5f943fdf5f4 processor
+# Used by the production worker, not by src/main
+org.postgresql:postgresql:42.7.5 -

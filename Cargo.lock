@@ -871,6 +871,20 @@ dependencies = [
 ]
 
 [[package]]
+name = "xtask"
+version = "0.0.0"
+dependencies = [
+ "anyhow",
+ "clap",
+ "leekwars-data",
+ "leekwars-engine",
+ "leekwars-fightlog",
+ "leekwars-replay",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
 name = "zmij"
 version = "1.0.23"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -907,6 +921,22 @@ dependencies = [
 [[patch.unused]]
 name = "leekwars-api"
 version = "0.1.1"
+
+[[patch.unused]]
+name = "leekscript-runtime"
+version = "0.1.0"
+
+[[patch.unused]]
+name = "leekscript-syntax"
+version = "0.1.0"
+
+[[patch.unused]]
+name = "leekscript-runtime"
+version = "0.1.0"
+
+[[patch.unused]]
+name = "leekscript-syntax"
+version = "0.1.0"
 
 [[patch.unused]]
 name = "leekwars-api"
