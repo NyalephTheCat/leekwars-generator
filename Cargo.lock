@@ -836,6 +836,17 @@ dependencies = [
 ]
 
 [[package]]
+name = "leekwars-batch"
+version = "0.1.0"
+dependencies = [
+ "leekwars-engine",
+ "leekwars-ls",
+ "leekwars-scenario",
+ "rayon",
+ "serde_json",
+]
+
+[[package]]
 name = "leekwars-capi"
 version = "0.1.0"
 dependencies = [
@@ -1907,6 +1918,14 @@ dependencies = [
 ]
 
 [[patch.unused]]
+name = "lab-arena"
+version = "0.1.0"
+
+[[patch.unused]]
+name = "lab-ledger"
+version = "0.1.0"
+
+[[patch.unused]]
 name = "leekwars-api"
 version = "0.1.1"
 
@@ -1932,6 +1951,14 @@ version = "0.1.0"
 
 [[patch.unused]]
 name = "leekscript-wasm"
+version = "0.1.0"
+
+[[patch.unused]]
+name = "lab-arena"
+version = "0.1.0"
+
+[[patch.unused]]
+name = "lab-ledger"
 version = "0.1.0"
 
 [[patch.unused]]

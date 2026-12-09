@@ -1,0 +1,23 @@
+[package]
+name = "leekwars-batch"
+description = "Parallel batches of Leek Wars scenario fights: a persistent thread pool, results deterministic by scenario and seed, progress and cancellation (unofficial, native only)"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+authors.workspace = true
+keywords = ["leekwars", "simulation", "parallel"]
+categories = ["games", "simulation"]
+
+[dependencies]
+leekwars-engine.workspace = true
+leekwars-ls.workspace = true
+leekwars-scenario = { path = "../leekwars-scenario", version = "0.1.0" }
+rayon = "1"
+
+[dev-dependencies]
+serde_json = "1"
+
+[lints]
+workspace = true

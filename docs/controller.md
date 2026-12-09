@@ -65,3 +65,21 @@ and the fights load it (`leekwars_ls::compile_plugin`, `run_fight_with_plugins`;
 times, fights per second; no oracle).
 
 Results: see the decision log (G-009 to G-012) and the status in the README.
+
+## Batches (`leekwars-batch`)
+
+Many fights at once (the lab's matches, training data): `leekwars_batch::Batch` owns a pool of
+worker threads that live as long as it does, so what the engine and the controller keep per
+thread — the path-search scratch, the JIT's compiled programs, the loaded plugins — is built once
+per worker and reused by every later fight and batch. `Batch::run` plays `Scenario`s and returns,
+in input order, a compact `FightSummary` per fight (winner, turns, per-entity life, operations,
+AI runs, most expensive run, summons' operations, system errors, wall time) instead of the whole
+record; `Batch::map` runs any job on the same pool; `Batch::compile_plugins` builds the plugins
+of several AIs in parallel into a cache folder (reused when present). A `Control` carries a
+progress callback (called from the workers after each fight) and a `Cancel` token (fights not
+started are skipped; running ones finish). A fight that panics or a scenario that does not
+prepare fails alone (`Outcome::Failed`).
+
+Fights depend only on their scenario and every AI mode gives the same results, so a batch gives
+the same summaries on 1 or 64 threads (tested in `crates/leekwars-batch/tests`); only the wall
+time varies. Native only (threads, JIT, plugins).

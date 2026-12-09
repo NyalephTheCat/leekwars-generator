@@ -26,7 +26,7 @@ mod plugin;
 mod runner;
 
 pub use compile::{AiSource, CompiledAi, compile, manifest};
-pub use logs::LogLine;
+pub use logs::{LogLine, kinds};
 #[cfg(not(target_arch = "wasm32"))]
 pub use plugin::compile_plugin;
 pub use plugin::{AiPlugins, plugin_file_name};
