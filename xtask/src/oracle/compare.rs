@@ -51,7 +51,10 @@ pub fn oracle_responses(
         let responses = run(paths, &requests, exec)?;
         for (&i, r) in missing.iter().zip(responses) {
             let value: Value = serde_json::from_str(&r).context("oracle response")?;
-            if value.get("fatal").is_none() {
+            // A runner that died or timed out is not an answer: run it again next time.
+            let failed = value.get("fatal").is_some()
+                || value.get("exception").and_then(Value::as_str) == Some("ORACLE_CRASH");
+            if !failed {
                 fs::write(cache_path(&dir, &key, &lines[i]), &r)?;
             }
             out[i] = Some(value);

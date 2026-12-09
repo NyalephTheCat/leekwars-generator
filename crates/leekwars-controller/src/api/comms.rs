@@ -67,6 +67,13 @@ impl<P> Mailbox<P> {
         &mut self.boxes[entity]
     }
 
+    /// Whether `receiver`'s box still accepts a message from that side this execution.
+    pub fn has_room(&self, receiver: usize, ally: bool) -> bool {
+        self.boxes
+            .get(receiver)
+            .is_none_or(|b| (if ally { b.1 } else { b.2 }) < MESSAGE_CAP)
+    }
+
     /// Offers a message to `receiver`'s box; `ally` = the sender is on its team. Returns
     /// whether it was accepted.
     pub fn offer(&mut self, receiver: usize, ally: bool, message: Message<P>) -> bool {

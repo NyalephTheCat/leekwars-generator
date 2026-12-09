@@ -18,9 +18,10 @@ battle royale, boss, war, chest hunt, colossus). Throughput: **51.8k fights/s on
 ([performance](docs/performance.md)).
 
 **LeekScript AIs (P2):** graded against the Java oracle of the official generator with
-`cargo xtask oracle compare` ([controllers](docs/controller.md)): the public AI verdant and the
-validation AIs play fights identical to the reference — fight log, operations of every AI run,
-AI logs (texts, traces, positions), registers, winner.
+`cargo xtask oracle compare` ([controllers](docs/controller.md)): the public AI verdant, the
+validation AIs, a private AI and per-function probes of every fight function play fights identical
+to the reference — fight log, operations of every AI run, AI logs (texts, traces, positions),
+registers, winner.
 
 ```sh
 just check          # fmt, clippy, tests, wasm32 build, docs, deny

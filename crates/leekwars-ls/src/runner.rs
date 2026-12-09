@@ -401,6 +401,9 @@ pub(crate) fn awaken(
     let mut counter = 0i64;
     let f = st.summon_fn(plant);
     let has_slot = matches!(st.slots.get(oi), Some(Some(_)));
+    // Oracle: the path searches of an awakening are the plant's own, not counted in the
+    // searched cells a move in progress bills (fight functions §7.7).
+    let searched = fight.searched_cells;
     if let (Some(f), true) = (f, has_slot) {
         let previous = {
             let slot = st.slots[oi].as_mut().expect("slot");
@@ -477,6 +480,7 @@ pub(crate) fn awaken(
             (slot.me, slot.trigger, slot.phase) = previous;
         }
     }
+    fight.searched_cells = searched;
     st.end_execution(plant);
     st.turn_ops
         .push([i64::from(turn), i64::from(fid(plant)), counter]);

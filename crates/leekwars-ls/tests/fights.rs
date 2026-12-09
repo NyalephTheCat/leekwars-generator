@@ -190,3 +190,93 @@ fn private_ai_plays() {
     );
     assert!(!out.actions.iter().any(|a| matches!(a, Action::Bug { .. })));
 }
+
+/// A fight of three allies (the first one running `code`) against one leek without an AI; the
+/// first entity's console lines.
+fn team_fight(catalog: &Catalog, code: &str) -> Vec<String> {
+    let entities: Vec<EntitySpec> = [(0, 1), (0, 3), (0, 4), (1, 2)]
+        .into_iter()
+        .map(|(team, id)| leek(team, id, vec![73, 1, 4]))
+        .collect();
+    let n = entities.len();
+    let setup = FightSetup {
+        spec: FightSpec {
+            catalog,
+            seed: 99,
+            fight_type: FightType::Team,
+            context: FightContext::Garden,
+            entities,
+            redraw_start_order: false,
+            fixed_map: None,
+        },
+        info: FightInfo {
+            teams: vec![TeamInfo::default(), TeamInfo::default()],
+            entities: vec![EntityInfo::default(); n],
+            winner: -1,
+            loadouts: true,
+            ..FightInfo::default()
+        },
+        entities: [1, 3, 4, 2]
+            .into_iter()
+            .enumerate()
+            .map(|(i, id)| EntitySetup {
+                ai: match i {
+                    0 => Some(ai(&[("main.leek", code)])),
+                    1 | 2 => Some(ai(&[("quiet.leek", "debug(getTurn());")])),
+                    _ => None,
+                },
+                ai_owner: id,
+                registers: None,
+                leek_id: id,
+            })
+            .collect(),
+        max_turns: 1,
+        draw_check_life: false,
+    };
+    let out = run_fight(&setup);
+    out.ai_logs[&0]
+        .iter()
+        .filter_map(|l| l.get(2).and_then(|t| t.as_str()).map(str::to_owned))
+        .collect()
+}
+
+/// Oracle: `sendAll` copies its message once for the whole team (here two receivers: 2 + the
+/// call's 40 + the literal's 8 + one copy of `1 + 4`).
+#[test]
+fn send_all_copies_once() {
+    let logs = team_fight(
+        &catalog(),
+        "var o = getOperations(); sendAll(1, [1, 2, 3, 4]); debug(getOperations() - o);",
+    );
+    assert_eq!(logs, vec!["55".to_owned()]);
+}
+
+/// `getCurrentLoadout()`: the entity's equipment and characteristics, without components,
+/// loadout name or capital rules in this engine; `getLoadout` needs a file path literal.
+#[test]
+fn loadouts() {
+    let catalog = catalog();
+    let logs = team_fight(&catalog, "debug([getCurrentLoadout()]);");
+    let text = &logs[0];
+    assert!(text.starts_with("[{capitals: {agility: 0, "), "{text}");
+    assert!(
+        text.contains("chips: [1, 4, 73], components: [], forgotten_weapons: [], name: \"\""),
+        "{text}"
+    );
+    assert!(text.contains("life: 1500"), "{text}");
+    let out = fight(
+        &catalog,
+        [
+            Some(ai(&[("main.leek", "var p = 'a.json'; getLoadout(p);")])),
+            None,
+        ],
+        [vec![], vec![]],
+    );
+    let error = &out.ai_logs[&0][0];
+    assert!(
+        error[4][0]
+            .as_str()
+            .unwrap()
+            .ends_with(": FILE_PATH_EXPECTED")
+    );
+}

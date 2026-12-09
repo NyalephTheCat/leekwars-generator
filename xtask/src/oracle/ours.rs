@@ -91,6 +91,17 @@ fn ai_source(ai: &Value) -> Option<AiSource> {
     })
 }
 
+/// The id the oracle's in-memory file system gives an AI's entry file (`getAIID`): Java's
+/// `String.hashCode` of `"<farmer>:<path>:<code>"`, masked to 28 bits.
+fn oracle_file_id(farmer: i64, ai: &AiSource) -> i64 {
+    let code = ai.files.get(&ai.entry).map_or("", String::as_str);
+    let key = format!("{farmer}:{}:{code}", ai.entry);
+    let hash = key
+        .encode_utf16()
+        .fold(0i32, |h, u| h.wrapping_mul(31).wrapping_add(i32::from(u)));
+    i64::from(hash & 0xfff_ffff)
+}
+
 /// Plays a scenario; returns the oracle-shaped response.
 pub fn play(scenario: &Value, catalog: &Catalog) -> Result<Value> {
     let fight_type = code(scenario.get("type"), &FIGHT_TYPES, 0)?;
@@ -172,7 +183,7 @@ pub fn play(scenario: &Value, catalog: &Catalog) -> Result<Value> {
                 ai_name: ai.as_ref().map(|a| a.entry.clone()),
                 // Oracle: paths start at the farmer's root folder.
                 ai_path: ai.as_ref().map(|a| format!("/{}", a.entry)),
-                ai_id: 0,
+                ai_id: ai.as_ref().map_or(0, |a| oracle_file_id(farmer, a)),
                 ai_owner: farmer,
                 farmer_name: Some(format!("Farmer {farmer}")),
                 farmer_country: Some("fr".to_owned()),

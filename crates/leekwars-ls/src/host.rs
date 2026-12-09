@@ -17,6 +17,22 @@ use leekwars_engine::turn::Controller;
 use serde_json::{Value as Json, json};
 
 use crate::compile::{DEBUG, DEBUG_C, DEBUG_E, DEBUG_W};
+
+/// The characteristics of a loadout (`getCurrentLoadout`), by name.
+const LOADOUT_STATS: [(&str, FightStat); 12] = [
+    ("life", FightStat::Life),
+    ("strength", FightStat::Strength),
+    ("wisdom", FightStat::Wisdom),
+    ("agility", FightStat::Agility),
+    ("resistance", FightStat::Resistance),
+    ("science", FightStat::Science),
+    ("magic", FightStat::Magic),
+    ("frequency", FightStat::Frequency),
+    ("tp", FightStat::Tp),
+    ("mp", FightStat::Mp),
+    ("cores", FightStat::Cores),
+    ("ram", FightStat::Ram),
+];
 use crate::convert::{self, Args, Opt, int_or_null};
 use crate::logs::kinds;
 use crate::runner::{State, awaken, last_action};
@@ -1023,7 +1039,35 @@ impl<'c> LsHost<'_, 'c> {
                 }
                 Ok(Value::Bool(false))
             }
-            F::GetLoadout | F::GetInventory | F::GetCurrentLoadout => Ok(null),
+            // No loadout file and no inventory reach a fight run here: `getLoadout` paths are
+            // compile errors (file argument) and the inventory is absent (null).
+            F::GetLoadout | F::GetInventory => Ok(null),
+            F::GetCurrentLoadout => {
+                let e = api.fight.entity(me);
+                let mut chips = e.chips.clone();
+                chips.sort_unstable();
+                // No components in the engine, no loadout name, no capital rules: the
+                // reference's answer without them.
+                let ctx = bridge.vm.ctx();
+                ctx.charge(10 + (e.weapons.len() + chips.len()) as i64)?;
+                let mut stats = serde_json::Map::new();
+                let mut capitals = serde_json::Map::new();
+                for (name, stat) in LOADOUT_STATS {
+                    stats.insert(name.to_owned(), json!(e.base[stat]));
+                    capitals.insert(name.to_owned(), json!(0));
+                }
+                let loadout = json!({
+                    "name": "",
+                    "weapons": e.weapons,
+                    "forgotten_weapons": [],
+                    "chips": chips,
+                    "components": [],
+                    "stats": stats,
+                    "capitals": capitals,
+                });
+                let text = LStr::from(loadout.to_string());
+                leekscript_runtime::json::parse_json(ctx, &text)
+            }
 
             // ---------------------------------------------------------------- Network
             F::SendTo => {
@@ -1033,8 +1077,12 @@ impl<'c> LsHost<'_, 'c> {
                 let Some(to) = api.entity_id(e).filter(|&t| t != me) else {
                     return Ok(Value::Bool(false));
                 };
-                ctx.charge(convert::message_copy_cost(&a.get(2)))?;
                 let ally = api.fight.entity(to).team == api.fight.entity(me).team;
+                // Oracle: a full box refuses before the copy is paid.
+                if !bridge.st.mail.has_room(usize::from(to.0), ally) {
+                    return Ok(Value::Bool(false));
+                }
+                ctx.charge(convert::message_copy_cost(&a.get(2)))?;
                 Ok(Value::Bool(bridge.st.mail.offer(
                     usize::from(to.0),
                     ally,
@@ -1055,9 +1103,17 @@ impl<'c> LsHost<'_, 'c> {
                     .copied()
                     .filter(|&m| m != me && api.fight.entity(m).is_alive())
                     .collect();
+                // Oracle: one copy for the whole team, paid when the first receiver with room
+                // takes it (each reader copies again when reading).
+                let mut copied = false;
                 for m in members {
-                    // Oracle: the payload is copied for each receiver.
-                    bridge.vm.ctx().charge(cost)?;
+                    if !bridge.st.mail.has_room(usize::from(m.0), true) {
+                        continue;
+                    }
+                    if !copied {
+                        bridge.vm.ctx().charge(cost)?;
+                        copied = true;
+                    }
                     bridge.st.mail.offer(
                         usize::from(m.0),
                         true,

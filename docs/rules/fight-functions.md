@@ -885,8 +885,9 @@ Dynamic charges, in this order (`FightClass.java:561-598`):
    and every BFS-dequeued cell, including the one A\* per candidate of path-away searches.
    This charge comes **after** the move: an overflow raised here leaves the move done.
 
-Because `searchedCells` is map-wide, any search performed while the walk is in progress — by
-the AI of a plant woken by this walk — is counted in `S` too.
+The searches of a plant's AI woken while the walk is in progress are the plant's own: they are
+**not** counted in `S` (the pinned generator keeps them apart, `State.getSearchedCells`; oracle:
+a walk that wakes a plant whose AI searched 5 cells costs 100 operations less than with them).
 
 ### 7.8 Bulb templates
 
@@ -930,11 +931,22 @@ contains; they matter for replays only through their effect on the entity ([turn
 capital}` in ascending template order. Not hook-gated.
 
 `getCurrentLoadout()` (`LoadoutClass.java:411-452`): `C(10 + weapons + chips + component
-templates)`; map `{name, weapons, forgotten_weapons, chips, components, stats, capitals}` of self.
+templates)`; the loadout of self as JSON — `{name, weapons, forgotten_weapons, chips, components,
+stats, capitals}`: the loadout's name (`""` without one), the weapon ids in equipment order (forgotten
+ones apart), the chip ids ascending, the components, the base characteristics by name (`life`,
+`strength`, `wisdom`, `agility`, `resistance`, `science`, `magic`, `frequency`, `tp`, `mp`, `cores`,
+`ram`) and the capital invested in each (0 without the server's capital rules) — turned into
+LeekScript values like `jsonDecode`'s result without its up-front charge: an object with sorted
+fields (`C(1)` per field) in v4+, legacy arrays in v1–3. Without components, loadout names and
+capital rules (the engine and the oracle have none), `components` is `[]`, `name` `""` and every
+capital 0 (oracle).
 
 `getLoadout(path)` (`LoadoutClass.java:46-105`, registry `setFileArgument`,
 `FightFunctions.java:655`): `path` must be a string literal; the compiler replaces it by the
-file's text, with the same compile errors as `fileRead` (*stdlib* §11.8). At run time:
+file's text, with the same compile errors as `fileRead` (*stdlib* §11.8): a non-literal argument
+(or the function used as a value) is `FILE_PATH_EXPECTED`, reported at the argument (oracle:
+`probe.leek:4 : 58 : FILE_PATH_EXPECTED`); the manifest marks the function
+(`HostFunction::file_argument`). At run time:
 `C(10 · length)`; invalid JSON or no loadout → error log (no charge), null; else the normalised
 loadout (items resolved to ids, names cut to 60 code points, unknown items dropped with a
 warning) or an array of them. **Open:** the charges of converting the JSON result into LeekScript
@@ -962,7 +974,9 @@ delivery order: [AIs](ai.md) §9.2.
   the box's cap for self's side (ally/enemy relative to `e`) is reached, else true. Dead and
   enemy receivers are allowed. `params` is stored by reference. Not hook-gated.
 - `sendAll(type, params)` (`NetworkClass.java:31-39`): to every **alive** member of self's team
-  other than self, in team list order; refusals ignored; returns null.
+  other than self, in team list order; refusals ignored; returns null. The message is copied
+  once for the whole team, when the first receiver whose box has room takes it (no copy, no
+  charge, when every box is full); `sendTo` refuses a full box before paying the copy.
 - `getMessages([e])` (`NetworkClass.java:41-96`): `e` missing or −1 → self's box (an explicit
   null converts to 0, entity 0). Charges `C(100)` first; unknown `e` → null (nothing more).
   A mob's box read by anyone but the mob → empty array (no further charge). Else
@@ -1250,8 +1264,9 @@ These override the sections above where they disagree.
   `moveTowardEntities`/`moveTowardCells`/`moveAwayFromEntities`/`moveAwayFromCells` (only when
   the MP budget is > 0), and the cell list of `mark`/`markText`. `mark`/`markText` with a cell that
   is neither a number nor an array (`null`, string, boolean, object) → `false`, no entry.
-- **Team messages** (§8): the payload is copied when sent (`sendTo`: once; `sendAll`: once per
-  receiver) and again for each message read by `getMessages`, each copy billed `C(cost)` with
+- **Team messages** (§8): the payload is copied when sent (`sendTo`: once, only if the
+  receiver's box has room; `sendAll`: once for the whole team, when the first receiver with room
+  takes it, nothing if every box is full) and again for each message read by `getMessages`, each copy billed `C(cost)` with
   cost = arrays and sets `1 + n`, maps `1 + 4n`, objects `2n`, plus their contents; scalars free.
 - **`sendNotification`**: `false` without a title, for a non-leek or farmer-less entity, or
   after 50 notifications of the farmer in the fight; otherwise the title and the message are

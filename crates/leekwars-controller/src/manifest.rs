@@ -100,6 +100,7 @@ pub fn host_function(info: &FunctionInfo) -> HostFunction {
         f = f.optional_from(info.min_args());
     }
     f.deprecated = info.deprecated;
+    f.file_argument = info.file_argument;
     if let Some(r) = info.replacement {
         f = f.replaced_by(r);
     }

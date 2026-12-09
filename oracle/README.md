@@ -41,7 +41,8 @@ cargo xtask oracle compare s.jsonl [--mismatches m.jsonl] [--only TEXT] [--refre
 ```
 
 `compare` plays each scenario through the oracle (responses cached under
-`oracle/build/cache`, keyed by scenario text and upstream build) and through our engine with the
+`oracle/build/cache`, keyed by scenario text and upstream build; a runner that died or timed out
+is asked again next time) and through our engine with the
 LeekScript controller (`leekwars-ls`), and compares the fight log, every AI run's operations,
 the AI logs, the registers and the winner (`ORACLE_DUMP=dir` writes both responses of each
 divergent scenario). The `private` set reads the private AI from `LEEKWARS_PRIVATE_AI`; its
