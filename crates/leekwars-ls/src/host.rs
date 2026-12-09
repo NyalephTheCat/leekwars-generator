@@ -1,5 +1,7 @@
 //! The `HostFunctions` adapter: LeekScript calls → the catalogue (fight functions §2–§10).
 
+use std::borrow::Cow;
+
 use leekscript_host::FnId;
 use leekscript_runtime::{ErrorCode, LStr, RuntimeError, Value, operators, render};
 use leekscript_vm::{HostFunctions, HostVm, NoHost};
@@ -175,7 +177,7 @@ impl HostFunctions for LsHost<'_, '_> {
             DEBUG | DEBUG_W | DEBUG_E | DEBUG_C => self.debug(id.0, &a, vm),
             _ => match F::from_id(id.0) {
                 Some(f) => match normalize(f, args, vm)? {
-                    Ok(args) => self.dispatch(f, &Args(&args), vm),
+                    Ok(args) => self.dispatch(f, &Args(&args[..]), vm),
                     Err(default) => Ok(default),
                 },
                 None => Ok(Value::Null),
@@ -1273,11 +1275,11 @@ impl<'c> LsHost<'_, 'c> {
 /// first argument excepted), `integer?` ones a number or `null` — anything else makes the call
 /// answer its result type's default, as does a non-array for an `Array` parameter in v4+
 /// (after logging `WRONG_ARGUMENT_TYPE`).
-fn normalize(
+fn normalize<'a>(
     f: F,
-    args: &[Value],
+    args: &'a [Value],
     vm: &mut dyn HostVm,
-) -> Result<Result<Vec<Value>, Value>, RuntimeError> {
+) -> Result<Result<Cow<'a, [Value]>, Value>, RuntimeError> {
     use leekwars_controller::catalogue::ValueType as T;
     let info = f.info();
     let Some(sig) = info
@@ -1286,34 +1288,36 @@ fn normalize(
         .find(|s| s.params.len() == args.len())
         .or_else(|| info.signatures.first())
     else {
-        return Ok(Ok(args.to_vec()));
+        return Ok(Ok(Cow::Borrowed(args)));
     };
-    let mut out = args.to_vec();
+    // Copied only when an argument changes.
+    let mut out = Cow::Borrowed(args);
     for (i, ty) in sig.params.iter().enumerate() {
-        let Some(v) = out.get(i).cloned() else { break };
+        let Some(v) = args.get(i) else { break };
         match ty {
             T::Int => {
-                if !(sig.keep_null && i == 0 && v.is_null()) {
-                    out[i] = Value::Int(leekscript_runtime::convert::longint(vm.ctx(), &v)?);
+                if !(sig.keep_null && i == 0 && v.is_null()) && !matches!(v, Value::Int(_)) {
+                    let n = leekscript_runtime::convert::longint(vm.ctx(), v)?;
+                    out.to_mut()[i] = Value::Int(n);
                 }
             }
             T::IntOrNull => match v {
                 Value::Null | Value::Int(_) => {}
-                Value::Real(r) => out[i] = Value::Int(leekscript_runtime::convert::trunc(r)),
+                Value::Real(r) => {
+                    out.to_mut()[i] = Value::Int(leekscript_runtime::convert::trunc(*r));
+                }
                 Value::Big(b) => {
-                    out[i] = Value::Int(leekscript_runtime::convert::big_low64(&b.value))
+                    out.to_mut()[i] = Value::Int(leekscript_runtime::convert::big_low64(&b.value));
                 }
                 _ => return Ok(Err(convert::default_of(vm.ctx(), sig.ret)?)),
             },
             // Oracle: a value that is neither an array nor null fails the conversion silently.
-            T::ArrayIntOrNull | T::ArrayOrNull
-                if !v.is_null() && convert::list_of(&v).is_none() =>
-            {
+            T::ArrayIntOrNull | T::ArrayOrNull if !v.is_null() && convert::list_of(v).is_none() => {
                 return Ok(Err(convert::default_of(vm.ctx(), sig.ret)?));
             }
-            T::ArrayInt | T::Array if vm.ctx().v(4) && convert::list_of(&v).is_none() => {
+            T::ArrayInt | T::Array if vm.ctx().v(4) && convert::list_of(v).is_none() => {
                 vm.with_runtime(&mut NoHost, &mut |h| {
-                    leekscript_runtime::stdlib::wrong_argument(h, i + 1, &v, "Array (V4+)")?;
+                    leekscript_runtime::stdlib::wrong_argument(h, i + 1, v, "Array (V4+)")?;
                     Ok(Value::Null)
                 })?;
                 return Ok(Err(convert::default_of(vm.ctx(), sig.ret)?));
