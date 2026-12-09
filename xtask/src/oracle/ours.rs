@@ -3,14 +3,18 @@
 
 use std::collections::BTreeMap;
 
-use anyhow::{Result, bail};
+use std::path::Path;
+
+use anyhow::{Context, Result, bail};
 use leekwars_controller::api::{EntityInfo, FightInfo, TeamInfo};
 use leekwars_data::{EntityType, FightContext, FightType};
 use leekwars_engine::catalog::Catalog;
 use leekwars_engine::grid::Grid;
 use leekwars_engine::setup::{EntitySpec, FightSpec};
 use leekwars_engine::stat::{FightStat, StatVec};
-use leekwars_ls::{AiSource, EntitySetup, FightSetup, run_fight};
+use leekwars_ls::{
+    AiPlugins, AiSource, EntitySetup, FightSetup, run_fight, run_fight_with_plugins,
+};
 use serde_json::{Map, Value, json};
 
 const FIGHT_TYPES: [&str; 8] = [
@@ -102,8 +106,58 @@ fn oracle_file_id(farmer: i64, ai: &AiSource) -> i64 {
     i64::from(hash & 0xfff_ffff)
 }
 
-/// Plays a scenario (with the JIT when `jit`); returns the oracle-shaped response.
-pub fn play(scenario: &Value, catalog: &Catalog, jit: bool) -> Result<Value> {
+/// Compiles the distinct AIs of `scenarios` into plugins in `dir` (each once; an AI that does
+/// not compile has none and runs from its source, which reports the error).
+pub fn compile_plugins(scenarios: &[Value], dir: &Path) -> Result<AiPlugins> {
+    std::fs::create_dir_all(dir).with_context(|| format!("creating {}", dir.display()))?;
+    let mut plugins = AiPlugins::new();
+    let mut failed = 0;
+    let start = std::time::Instant::now();
+    for source in ai_sources(scenarios) {
+        let path = dir.join(leekwars_ls::plugin_file_name(&source));
+        match leekwars_ls::compile_plugin(&source, &path) {
+            Ok(()) => plugins.insert(source, path),
+            Err(_) => failed += 1,
+        }
+    }
+    println!(
+        "{} plugin(s) compiled into {} in {:.2} s ({failed} AI(s) without one: compile errors)",
+        plugins.len(),
+        dir.display(),
+        start.elapsed().as_secs_f64()
+    );
+    Ok(plugins)
+}
+
+/// The distinct AIs of `scenarios`, in order of appearance.
+pub fn ai_sources(scenarios: &[Value]) -> Vec<AiSource> {
+    let mut seen: Vec<AiSource> = Vec::new();
+    for scenario in scenarios {
+        let teams = scenario.get("teams").and_then(Value::as_array);
+        for e in teams.into_iter().flatten().flat_map(|t| {
+            t.get("entities")
+                .and_then(Value::as_array)
+                .into_iter()
+                .flatten()
+        }) {
+            if let Some(source) = e.get("ai").and_then(ai_source)
+                && !seen.contains(&source)
+            {
+                seen.push(source);
+            }
+        }
+    }
+    seen
+}
+
+/// Plays a scenario (with the JIT when `jit`, with the AIs' compiled plugins when
+/// `plugins`); returns the oracle-shaped response.
+pub fn play(
+    scenario: &Value,
+    catalog: &Catalog,
+    jit: bool,
+    plugins: Option<&AiPlugins>,
+) -> Result<Value> {
     let fight_type = code(scenario.get("type"), &FIGHT_TYPES, 0)?;
     let context = code(scenario.get("context"), &CONTEXTS, 2)?;
     let seed = int(scenario, "seed", 1) as i32;
@@ -235,7 +289,10 @@ pub fn play(scenario: &Value, catalog: &Catalog, jit: bool) -> Result<Value> {
             .unwrap_or(false),
         jit,
     };
-    let out = run_fight(&setup);
+    let out = match plugins {
+        Some(p) => run_fight_with_plugins(&setup, p),
+        None => run_fight(&setup),
+    };
     let actions: Vec<Value> = out
         .actions
         .iter()

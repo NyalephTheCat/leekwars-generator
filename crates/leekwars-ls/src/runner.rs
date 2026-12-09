@@ -7,6 +7,7 @@ use leekscript_runtime::{RuntimeError, Value};
 use leekscript_vm::{Ai, AiOptions, Backend, HostVm, TurnOutcome};
 use leekwars_controller::FightInfo;
 use leekwars_controller::api::{Mailbox, Phase, Registers, SayInbox, codes};
+use leekwars_engine::entity::Entity;
 use leekwars_engine::fight::Fight;
 use leekwars_engine::map::EntityId;
 use leekwars_engine::setup::FightSpec;
@@ -18,6 +19,7 @@ use serde_json::{Value as Json, json};
 use crate::compile::{AiSource, CompiledAi, compile};
 use crate::host::{ENTITY_DIED, LsHost};
 use crate::logs::{FarmerLogs, LogLine, kinds};
+use crate::plugin::AiPlugins;
 
 /// A starting entity's controller data.
 #[derive(Clone, Debug, Default)]
@@ -65,6 +67,9 @@ pub struct FightOutput {
     pub winner: i32,
     /// Last turn announced.
     pub duration: i32,
+    /// Every entity at the end of the fight, by fid: the starting entities, then the
+    /// summons in creation order.
+    pub entities: Vec<Entity>,
 }
 
 /// One starting entity's AI object.
@@ -579,6 +584,18 @@ fn jit_compile(source: &AiSource) -> (CompiledAi, Option<Rc<dyn Backend>>) {
 
 /// Plays a whole fight with the entities' LeekScript AIs.
 pub fn run_fight(setup: &FightSetup<'_>) -> FightOutput {
+    run_fight_with(setup, None)
+}
+
+/// [`run_fight`], the AIs that have a compiled plugin in `plugins` running from it (native
+/// code compiled ahead of time, `leekscript-aot`: same results, operations and logs). A
+/// plugin that cannot be loaded makes its entities' AI invalid (`INVALID_AI` with the
+/// reason). On wasm32 the plugins are ignored: the AIs are compiled from their sources.
+pub fn run_fight_with_plugins(setup: &FightSetup<'_>, plugins: &AiPlugins) -> FightOutput {
+    run_fight_with(setup, Some(plugins))
+}
+
+fn run_fight_with(setup: &FightSetup<'_>, plugins: Option<&AiPlugins>) -> FightOutput {
     let mut fight = Fight::setup(&setup.spec);
     fight.max_turns = setup.max_turns;
     fight.map.compute_components();
@@ -614,37 +631,40 @@ pub fn run_fight(setup: &FightSetup<'_>) -> FightOutput {
             st.slots.push(None);
             continue;
         };
-        let key = (setup.entities[i].ai_owner, source.clone());
-        let (compiled, backend) = if setup.jit {
-            jit_compile(source)
-        } else {
-            let c = match cache.iter().find(|(k, _)| *k == key) {
-                Some((_, c)) => c.clone(),
-                None => {
-                    let c = compile(source);
-                    cache.push((key, c.clone()));
-                    c
-                }
-            };
-            (c, None)
-        };
         let entity = fight.entity(id);
         let cores = i64::from(entity.stat(FightStat::Cores));
         let ram = i64::from(entity.stat(FightStat::Ram).clamp(0, 50));
-        let ai = Ai::new(
-            &compiled.compiled,
-            &AiOptions {
-                seed: ai_seed(setup.spec.seed, id.0),
-                max_ram: ram * 2_000_000,
-                ..AiOptions::default()
-            },
-        )
-        .ok()
-        .map(|mut ai| {
-            ai.set_backend(backend.clone());
-            ai
-        });
-        if let Some(message) = &compiled.error {
+        let options = AiOptions {
+            seed: ai_seed(setup.spec.seed, id.0),
+            max_ram: ram * 2_000_000,
+            ..AiOptions::default()
+        };
+        let (ai, error) = match crate::plugin::instance(plugins, source, &options) {
+            Some(Ok(ai)) => (Some(ai), None),
+            Some(Err(e)) => (None, Some(e)),
+            None => {
+                let key = (setup.entities[i].ai_owner, source.clone());
+                let (compiled, backend) = if setup.jit {
+                    jit_compile(source)
+                } else {
+                    let c = match cache.iter().find(|(k, _)| *k == key) {
+                        Some((_, c)) => c.clone(),
+                        None => {
+                            let c = compile(source);
+                            cache.push((key, c.clone()));
+                            c
+                        }
+                    };
+                    (c, None)
+                };
+                let ai = Ai::new(&compiled.compiled, &options).ok().map(|mut ai| {
+                    ai.set_backend(backend.clone());
+                    ai
+                });
+                (ai, compiled.error.clone())
+            }
+        };
+        if let Some(message) = &error {
             st.logs.system_plain(
                 fid(id),
                 0,
@@ -701,5 +721,6 @@ pub fn run_fight(setup: &FightSetup<'_>) -> FightOutput {
         turn_ops: st.turn_ops,
         registers,
         winner,
+        entities: fight.entities,
     }
 }

@@ -57,4 +57,11 @@ Scenario sets (`cargo xtask oracle scenarios <set> --output …`):
 | `verdant` | the public AI verdant against itself with realistic leeks (characteristics and equipment of real fights), solo/farmer/team/battle royale, many seeds |
 | `private` | the private AI (`LEEKWARS_PRIVATE_AI` = its folder, entry `main.ls`); never copied into the repository |
 
+Our side runs the AIs with the interpreter by default; `--jit` runs them with the Cranelift
+JIT, `--plugin` from native plugins compiled ahead of time (`leekscript-aot`): each distinct AI
+of the set is compiled once into the plugin cache (`target/ai-plugins`, or `--plugin-cache`),
+and the fights load it (`leekwars_ls::compile_plugin`, `run_fight_with_plugins`; native only).
+`cargo xtask oracle bench <scenarios.jsonl>` times the three modes on one thread (AI load
+times, fights per second; no oracle).
+
 Results: see the decision log (G-009 to G-012) and the status in the README.

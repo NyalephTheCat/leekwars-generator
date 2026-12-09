@@ -12,6 +12,8 @@ leekwars-engine.workspace = true
 leekwars-replay.workspace = true
 leekwars-controller.workspace = true
 leekwars-ls.workspace = true
+leekscript-jit.workspace = true
+leekscript-aot.workspace = true
 leekwars-data = { workspace = true, features = ["fs"] }
 leekwars-fightlog = { workspace = true, features = ["corpus"] }
 anyhow = "1"

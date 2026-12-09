@@ -1,0 +1,24 @@
+[package]
+name = "leekwars-wasm"
+description = "WebAssembly bindings (wasm-bindgen) of the Leek Wars fight generator: scenario fights with LeekScript AIs, replay checks (unofficial)"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+authors.workspace = true
+keywords = ["leekwars", "wasm", "simulation"]
+categories = ["games", "wasm"]
+
+[lib]
+crate-type = ["cdylib", "rlib"]
+
+[dependencies]
+leekwars-scenario = { path = "../leekwars-scenario", version = "0.1.0" }
+leekwars-engine.workspace = true
+# The wasm-bindgen CLI used to build the package must have exactly this version.
+wasm-bindgen = "=0.2.130"
+js-sys = "0.3"
+
+[lints]
+workspace = true

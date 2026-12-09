@@ -1,0 +1,69 @@
+{
+  "id": "duel",
+  "type": "solo",
+  "context": "garden",
+  "seed": 4242,
+  "teams": [
+    {
+      "entities": [
+        {
+          "id": 11,
+          "name": "Summoner",
+          "level": 100,
+          "life": 900,
+          "tp": 12,
+          "mp": 4,
+          "strength": 150,
+          "wisdom": 50,
+          "agility": 40,
+          "frequency": 120,
+          "cores": 4,
+          "ram": 10,
+          "weapons": [
+            37
+          ],
+          "chips": [
+            73,
+            18,
+            19
+          ],
+          "ai": {
+            "files": {
+              "main.leek": "// Summons a bulb on turn 1, then shoots.\nglobal summoned = false\nvar enemy = getNearestEnemy()\nif (!summoned) {\n\tfor (var c = getCell() - 40; c <= getCell() + 40; c++) {\n\t\tif (summon(CHIP_PUNY_BULB, c, function() {\n\t\t\tvar e = getNearestEnemy()\n\t\t\tmoveToward(e)\n\t\t\tuseChip(CHIP_PEBBLE, e)\n\t\t}) == USE_SUCCESS) {\n\t\t\tsummoned = true\n\t\t\tbreak\n\t\t}\n\t}\n}\nmoveToward(enemy)\nsetWeapon(WEAPON_PISTOL)\nuseWeapon(enemy)\nuseChip(CHIP_SPARK, enemy)\ndebug(\"turn \" + getTurn() + \", enemy life \" + getLife(enemy))\n"
+            }
+          }
+        }
+      ]
+    },
+    {
+      "entities": [
+        {
+          "id": 22,
+          "name": "Shooter",
+          "level": 100,
+          "life": 1100,
+          "tp": 10,
+          "mp": 3,
+          "strength": 180,
+          "resistance": 30,
+          "frequency": 110,
+          "cores": 4,
+          "ram": 10,
+          "weapons": [
+            37
+          ],
+          "chips": [
+            1
+          ],
+          "ai": {
+            "code": "// Shoots, talks and keeps a register.\nvar count = number(getRegister(\"turns\") ?? \"0\")\nsetRegister(\"turns\", \"\" + (count + 1))\nvar enemy = getNearestEnemy()\nmark(getCell(enemy), COLOR_RED)\nsay(\"turn \" + getTurn())\nmoveToward(enemy)\nif (getWeapon() == null) setWeapon(WEAPON_PISTOL)\nuseWeapon(enemy)\nuseChip(CHIP_SHOCK, enemy)\nif (getTurn() == 3) debugW(\"halfway\")\n",
+            "version": 4
+          },
+          "registers": {
+            "turns": "5"
+          }
+        }
+      ]
+    }
+  ]
+}

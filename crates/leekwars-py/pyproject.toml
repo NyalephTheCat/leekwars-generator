@@ -1,0 +1,15 @@
+[build-system]
+requires = ["maturin>=1.9,<2"]
+build-backend = "maturin"
+
+[project]
+name = "leekwars"
+description = "Leek Wars fight generator (unofficial): scenario fights with LeekScript AIs, replay checks"
+requires-python = ">=3.9"
+license = { text = "MIT OR Apache-2.0" }
+classifiers = ["Programming Language :: Rust", "Programming Language :: Python :: 3"]
+dynamic = ["version"]
+
+[tool.maturin]
+features = ["extension-module"]
+module-name = "leekwars"

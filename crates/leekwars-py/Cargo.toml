@@ -1,0 +1,34 @@
+[package]
+name = "leekwars-py"
+description = "Python bindings (PyO3) of the Leek Wars fight generator: scenario fights with LeekScript AIs, in parallel batches, game data snapshots, replay checks (unofficial)"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+authors.workspace = true
+keywords = ["leekwars", "python", "simulation"]
+categories = ["games", "simulation"]
+publish = false
+
+# Built by maturin (`pyproject.toml`), which turns `extension-module` on. Off by default so
+# that plain cargo builds link against libpython; `test = false`: the Rust test harness never
+# links this crate, so `cargo test --workspace` needs no Python library (CI only needs a
+# python3 interpreter for PyO3's build script). The Python tests are pytest (`tests/`).
+[lib]
+crate-type = ["cdylib"]
+test = false
+doctest = false
+
+[features]
+default = []
+## Build a Python extension module (no libpython link); maturin sets it.
+extension-module = ["pyo3/extension-module"]
+
+[dependencies]
+leekwars-scenario = { path = "../leekwars-scenario", version = "0.1.0", features = ["fs"] }
+leekwars-engine.workspace = true
+pyo3 = { version = "0.30", features = ["abi3-py39"] }
+
+[lints]
+workspace = true

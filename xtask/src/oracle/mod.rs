@@ -3,6 +3,7 @@
 //! from a local checkout) into `oracle/build` at build time and never committed: see
 //! `oracle/README.md`.
 
+mod bench;
 mod build;
 mod compare;
 mod data;
@@ -82,8 +83,30 @@ pub enum OracleCommand {
         /// Run our side's AIs with the JIT (`leekscript-jit`) instead of the interpreter.
         #[arg(long)]
         jit: bool,
+        /// Run our side's AIs from native plugins (`leekscript-aot`): each distinct AI is
+        /// compiled once into the plugin cache.
+        #[arg(long, conflicts_with = "jit")]
+        plugin: bool,
+        /// The plugin cache (default: `target/ai-plugins`).
+        #[arg(long, value_name = "DIR", requires = "plugin")]
+        plugin_cache: Option<PathBuf>,
         #[command(flatten)]
         exec: ExecArgs,
+    },
+    /// Time our side on a scenario set, single-threaded: AI load times and fights per second
+    /// with the interpreter, the JIT and compiled plugins (no oracle).
+    Bench {
+        /// Scenarios, one JSON object per line.
+        scenarios: PathBuf,
+        /// The plugin cache (default: `target/ai-plugins`).
+        #[arg(long, value_name = "DIR")]
+        plugin_cache: Option<PathBuf>,
+        /// Rounds per mode (the best one is reported).
+        #[arg(long, default_value_t = 1)]
+        rounds: usize,
+        /// Game data snapshot (default: latest under `$LEEKWARS_PRIVATE/data/game`).
+        #[arg(long)]
+        snapshot: Option<PathBuf>,
     },
     /// Write a scenario set (JSON Lines): `probes`, `behaviour`, `verdant`, or `private`
     /// (`$LEEKWARS_PRIVATE_AI`: the private AI's folder, entry `main.ls`).
@@ -225,9 +248,20 @@ pub fn main(command: OracleCommand) -> Result<()> {
             refresh,
             only,
             jit,
+            plugin,
+            plugin_cache,
             exec,
         } => {
             let catalog = catalog(&paths, exec.snapshot.as_deref())?;
+            let plugin_dir =
+                plugin_cache.unwrap_or_else(|| paths.root.join("target").join("ai-plugins"));
+            let mode = if plugin {
+                compare::AiMode::Plugins(&plugin_dir)
+            } else if jit {
+                compare::AiMode::Jit
+            } else {
+                compare::AiMode::Interpreter
+            };
             let (report, divergences) = compare::compare_all(
                 &paths,
                 &scenarios,
@@ -235,7 +269,7 @@ pub fn main(command: OracleCommand) -> Result<()> {
                 &catalog,
                 refresh,
                 only.as_deref(),
-                jit,
+                mode,
             )?;
             print!("{report}");
             if let Some(path) = mismatches {
@@ -243,6 +277,16 @@ pub fn main(command: OracleCommand) -> Result<()> {
                 println!("divergences -> {}", path.display());
             }
             Ok(())
+        }
+        OracleCommand::Bench {
+            scenarios,
+            plugin_cache,
+            rounds,
+            snapshot,
+        } => {
+            let catalog = catalog(&paths, snapshot.as_deref())?;
+            let dir = plugin_cache.unwrap_or_else(|| paths.root.join("target").join("ai-plugins"));
+            bench::bench(&scenarios, &catalog, &dir, rounds.max(1))
         }
         OracleCommand::Scenarios { set, output, count } => {
             let lines = scenarios::generate(&paths, &set, count)?;

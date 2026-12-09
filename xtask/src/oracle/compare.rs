@@ -205,6 +205,17 @@ struct Tally {
     logs: usize,
 }
 
+/// How our side runs the AIs.
+#[derive(Clone, Copy, Debug)]
+pub enum AiMode<'a> {
+    /// The interpreter.
+    Interpreter,
+    /// The JIT (`leekscript-jit`).
+    Jit,
+    /// Native plugins compiled into this cache directory (`leekscript-aot`).
+    Plugins(&'a Path),
+}
+
 /// Runs the comparison; returns the report and the divergences (JSON Lines).
 pub fn compare_all(
     paths: &Paths,
@@ -213,7 +224,7 @@ pub fn compare_all(
     catalog: &Catalog,
     refresh: bool,
     only: Option<&str>,
-    jit: bool,
+    mode: AiMode<'_>,
 ) -> Result<(String, String)> {
     let dump = std::env::var_os("ORACLE_DUMP").map(PathBuf::from);
     let text = fs::read_to_string(scenarios)
@@ -228,6 +239,12 @@ pub fn compare_all(
     }
     let values = parse_lines(&lines.join("\n"))?;
     let oracle = oracle_responses(paths, &lines, exec, refresh)?;
+    let plugins = match mode {
+        AiMode::Plugins(dir) => Some(ours::compile_plugins(&values, dir)?),
+        _ => None,
+    };
+    let jit = matches!(mode, AiMode::Jit);
+    let plugins = plugins.as_ref();
     // Our side, in parallel (each fight owns its AIs; nothing crosses threads but JSON).
     let threads = std::thread::available_parallelism().map_or(4, |n| n.get());
     let next = std::sync::atomic::AtomicUsize::new(0);
@@ -243,7 +260,9 @@ pub fn compare_all(
                     let value = if skip {
                         Value::Null
                     } else {
-                        match std::panic::catch_unwind(|| ours::play(scenario, catalog, jit)) {
+                        match std::panic::catch_unwind(|| {
+                            ours::play(scenario, catalog, jit, plugins)
+                        }) {
                             Ok(Ok(v)) => v,
                             Ok(Err(e)) => json!({"error": e.to_string()}),
                             Err(_) => json!({"error": "panic"}),

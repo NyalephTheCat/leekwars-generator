@@ -4,6 +4,8 @@
 //!
 //! - [`compile`]: one compilation per distinct AI of a fight (a farmer's files, an entry file,
 //!   a version), includes resolved in the farmer's files;
+//! - [`compile_plugin`] / [`run_fight_with_plugins`]: AIs compiled ahead of time into native
+//!   plugins (`leekscript-aot`, native only) and fights run with them;
 //! - [`run_fight`]: the whole fight — AIs built and seeded in fid order, `beforeFight()`
 //!   hooks, the turns (each entity's AI, summons' closures on their summoner's AI, plant
 //!   awakenings mid-action), the winner, `afterFight()` hooks, registers out;
@@ -20,8 +22,12 @@ mod compile;
 mod convert;
 mod host;
 mod logs;
+mod plugin;
 mod runner;
 
 pub use compile::{AiSource, CompiledAi, compile, manifest};
 pub use logs::LogLine;
-pub use runner::{EntitySetup, FightOutput, FightSetup, run_fight};
+#[cfg(not(target_arch = "wasm32"))]
+pub use plugin::compile_plugin;
+pub use plugin::{AiPlugins, plugin_file_name};
+pub use runner::{EntitySetup, FightOutput, FightSetup, run_fight, run_fight_with_plugins};

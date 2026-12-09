@@ -1,0 +1,97 @@
+{
+  "id": "verdant-duel",
+  "type": "solo",
+  "context": "garden",
+  "seed": 20261209,
+  "teams": [
+    {
+      "entities": [
+        {
+          "id": 1,
+          "name": "Strength",
+          "farmer": 1,
+          "level": 301,
+          "ai": {
+            "entry": "verdant.ls",
+            "files": {}
+          },
+          "life": 3200,
+          "tp": 18,
+          "mp": 6,
+          "strength": 700,
+          "wisdom": 200,
+          "agility": 150,
+          "resistance": 150,
+          "frequency": 200,
+          "cores": 15,
+          "ram": 20,
+          "weapons": [
+            47,
+            107,
+            151,
+            39
+          ],
+          "chips": [
+            1,
+            18,
+            19,
+            2,
+            3,
+            21,
+            22,
+            20,
+            4,
+            35,
+            75,
+            59
+          ]
+        }
+      ]
+    },
+    {
+      "entities": [
+        {
+          "id": 2,
+          "name": "Magic",
+          "farmer": 2,
+          "level": 301,
+          "ai": {
+            "entry": "verdant.ls",
+            "files": {}
+          },
+          "life": 2900,
+          "tp": 20,
+          "mp": 5,
+          "magic": 600,
+          "wisdom": 300,
+          "agility": 200,
+          "science": 200,
+          "resistance": 100,
+          "frequency": 180,
+          "cores": 15,
+          "ram": 20,
+          "weapons": [
+            46,
+            60,
+            48,
+            225
+          ],
+          "chips": [
+            97,
+            98,
+            99,
+            16,
+            35,
+            80,
+            110,
+            105,
+            79,
+            67,
+            15,
+            3
+          ]
+        }
+      ]
+    }
+  ]
+}

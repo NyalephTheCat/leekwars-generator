@@ -10,5 +10,6 @@
 - [Rules: fight functions](rules/fight-functions.md)
 - [Controllers: catalogue and LeekScript AIs](controller.md)
 - [Replay](replay.md)
+- [Language bindings](bindings.md)
 - [Performance](performance.md)
 - [Decisions](decisions.md)
