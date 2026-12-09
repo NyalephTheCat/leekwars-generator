@@ -28,7 +28,9 @@ impl States {
 }
 
 /// An entity of the fight: leek, summon, turret, chest or mob.
-#[derive(Clone, Debug)]
+///
+/// `Clone::clone_from` reuses the entity's buffers (search copies fights into reused states).
+#[derive(Debug)]
 pub struct Entity {
     /// Fight id.
     pub id: EntityId,
@@ -90,6 +92,109 @@ pub struct Entity {
     pub critical_summon: bool,
     /// Turn of creation (1 for the starting entities).
     pub birth_turn: i32,
+}
+
+impl Clone for Entity {
+    fn clone(&self) -> Self {
+        Entity {
+            id: self.id,
+            real_id: self.real_id,
+            kind: self.kind,
+            team: self.team,
+            level: self.level,
+            name: self.name.clone(),
+            farmer: self.farmer,
+            summon: self.summon,
+            owner: self.owner,
+            summon_template: self.summon_template,
+            base: self.base,
+            buff: self.buff,
+            life: self.life,
+            max_life: self.max_life,
+            used_tp: self.used_tp,
+            used_mp: self.used_mp,
+            cell: self.cell,
+            weapons: self.weapons.clone(),
+            weapon: self.weapon,
+            chips: self.chips.clone(),
+            cooldowns: self.cooldowns.clone(),
+            effects: self.effects.clone(),
+            launched: self.launched.clone(),
+            states: self.states,
+            item_uses: self.item_uses.clone(),
+            says: self.says,
+            shows: self.shows,
+            resurrections: self.resurrections,
+            critical_summon: self.critical_summon,
+            birth_turn: self.birth_turn,
+        }
+    }
+
+    fn clone_from(&mut self, source: &Self) {
+        // Exhaustive: a new field must be copied here too.
+        let Entity {
+            id,
+            real_id,
+            kind,
+            team,
+            level,
+            name,
+            farmer,
+            summon,
+            owner,
+            summon_template,
+            base,
+            buff,
+            life,
+            max_life,
+            used_tp,
+            used_mp,
+            cell,
+            weapons,
+            weapon,
+            chips,
+            cooldowns,
+            effects,
+            launched,
+            states,
+            item_uses,
+            says,
+            shows,
+            resurrections,
+            critical_summon,
+            birth_turn,
+        } = source;
+        self.id = *id;
+        self.real_id = *real_id;
+        self.kind = *kind;
+        self.team = *team;
+        self.level = *level;
+        self.name.clone_from(name);
+        self.farmer = *farmer;
+        self.summon = *summon;
+        self.owner = *owner;
+        self.summon_template = *summon_template;
+        self.base = *base;
+        self.buff = *buff;
+        self.life = *life;
+        self.max_life = *max_life;
+        self.used_tp = *used_tp;
+        self.used_mp = *used_mp;
+        self.cell = *cell;
+        self.weapons.clone_from(weapons);
+        self.weapon = *weapon;
+        self.chips.clone_from(chips);
+        self.cooldowns.clone_from(cooldowns);
+        self.effects.clone_from(effects);
+        self.launched.clone_from(launched);
+        self.states = *states;
+        self.item_uses.clone_from(item_uses);
+        self.says = *says;
+        self.shows = *shows;
+        self.resurrections = *resurrections;
+        self.critical_summon = *critical_summon;
+        self.birth_turn = *birth_turn;
+    }
 }
 
 impl Entity {

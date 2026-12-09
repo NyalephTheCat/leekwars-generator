@@ -5,10 +5,15 @@ use std::collections::BTreeMap;
 use leekwars_controller::api::{EntityInfo, FightInfo, TeamInfo};
 use leekwars_data::{EntityType, FightContext, FightType};
 use leekwars_engine::catalog::Catalog;
+use leekwars_engine::fight::Fight;
+use leekwars_engine::map::EntityId;
 use leekwars_engine::setup::{EntitySpec, FightSpec};
 use leekwars_engine::stat::{FightStat, StatVec};
+use leekwars_engine::step::Action as StepAction;
 use leekwars_fightlog::Action;
-use leekwars_ls::{AiSource, EntitySetup, FightOutput, FightSetup, run_fight};
+use leekwars_ls::{
+    AiSource, EntitySetup, FightOutput, FightSetup, NativeAis, run_fight, run_fight_with_natives,
+};
 
 /// Weapons, chips and summon templates of the 2026-12-06 snapshot (the replay fixture).
 const GAME_DATA: &[u8] = include_bytes!("../../leekwars-replay/tests/fixtures/game-data.json");
@@ -55,9 +60,13 @@ fn leek(team: usize, id: i64, chips: Vec<i32>) -> EntitySpec {
 }
 
 fn fight(catalog: &Catalog, ais: [Option<AiSource>; 2], chips: [Vec<i32>; 2]) -> FightOutput {
+    run_fight(&setup(catalog, ais, chips))
+}
+
+fn setup(catalog: &Catalog, ais: [Option<AiSource>; 2], chips: [Vec<i32>; 2]) -> FightSetup<'_> {
     let [a, b] = ais;
     let [ca, cb] = chips;
-    let setup = FightSetup {
+    FightSetup {
         spec: FightSpec {
             catalog,
             seed: 1234,
@@ -91,8 +100,104 @@ fn fight(catalog: &Catalog, ais: [Option<AiSource>; 2], chips: [Vec<i32>; 2]) ->
         max_turns: 20,
         draw_check_life: false,
         jit: false,
+    }
+}
+
+/// A native shooter: equips the pistol, walks toward the enemy, shoots; summons a bulb that
+/// shoots nothing.
+struct NativeShooter {
+    side: usize,
+    turns: Vec<EntityId>,
+}
+
+impl NativeAis for NativeShooter {
+    fn plays(&self, entity: EntityId) -> bool {
+        usize::from(entity.0) == self.side
+    }
+
+    fn play_turn(&mut self, fight: &mut Fight<'_>, me: EntityId) -> i64 {
+        self.turns.push(me);
+        if fight.entity(me).summon {
+            return 1;
+        }
+        let enemy = EntityId(1 - me.0);
+        let mut quiet = leekwars_engine::turn::Passive;
+        if fight.entity(me).weapon.is_none() {
+            fight.apply(me, &StepAction::SetWeapon { weapon: 37 }, &mut quiet);
+        }
+        let mut actions = Vec::new();
+        fight.legal_actions(me, &mut actions);
+        if let Some(cell) = actions.iter().find_map(|a| match a {
+            StepAction::UseChip { chip: 73, cell } => Some(*cell),
+            _ => None,
+        }) {
+            fight.apply(me, &StepAction::UseChip { chip: 73, cell }, &mut quiet);
+        }
+        for _ in 0..10 {
+            let Some(target) = fight.entity(enemy).cell else {
+                break;
+            };
+            if !fight
+                .apply(me, &StepAction::UseWeapon { cell: target }, &mut quiet)
+                .is_done()
+            {
+                break;
+            }
+        }
+        if let (Some(from), Some(target)) = (fight.entity(me).cell, fight.entity(enemy).cell)
+            && let Some(path) =
+                leekwars_engine::geometry::astar_path(&fight.map, from, &[target], &[])
+        {
+            let n = path.len().min(fight.entity(me).mp().max(0) as usize);
+            if n > 0 {
+                let path = path[..n].iter().copied().collect();
+                fight.apply(me, &StepAction::Move { path }, &mut quiet);
+            }
+        }
+        7
+    }
+}
+
+#[test]
+fn native_ais_play_some_entities() {
+    let catalog = catalog();
+    // Nobody native: the same fight as without natives.
+    let plain = setup(
+        &catalog,
+        [
+            Some(ai(&[("a.leek", SHOOTER)])),
+            Some(ai(&[("b.leek", SHOOTER)])),
+        ],
+        [vec![73], vec![]],
+    );
+    let mut nobody = NativeShooter {
+        side: 9,
+        turns: Vec::new(),
     };
-    run_fight(&setup)
+    let a = run_fight(&plain);
+    let b = run_fight_with_natives(&plain, None, &mut nobody);
+    assert_eq!(a.actions, b.actions);
+    assert_eq!(a.turn_ops, b.turn_ops);
+    // Side 0 native, against the LeekScript shooter.
+    let mut native = NativeShooter {
+        side: 0,
+        turns: Vec::new(),
+    };
+    let out = run_fight_with_natives(&plain, None, &mut native);
+    assert!(!native.turns.is_empty());
+    // Its runs (and its bulb's) are recorded with the reported cost; no warning for it.
+    assert!(out.turn_ops.iter().any(|r| r[1] == 0 && r[2] == 7));
+    assert!(
+        native.turns.iter().any(|&e| usize::from(e.0) >= 2),
+        "the bulb plays natively"
+    );
+    assert!(out.turn_ops.iter().any(|r| r[1] >= 2 && r[2] == 1));
+    assert!(!out.ai_logs.contains_key(&0));
+    assert!(
+        out.actions
+            .iter()
+            .any(|a| matches!(a, Action::UseWeapon { .. }))
+    );
 }
 
 const SHOOTER: &str = "setWeapon(WEAPON_PISTOL);\nvar e = getNearestEnemy();\nmoveToward(e);\nwhile (useWeapon(e) > 0) {}\n";

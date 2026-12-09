@@ -3,11 +3,27 @@
 use crate::map::EntityId;
 
 /// The play order.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Debug, PartialEq, Eq)]
 pub struct Order {
     entities: Vec<EntityId>,
     position: isize,
     turn: i32,
+}
+
+impl Clone for Order {
+    fn clone(&self) -> Self {
+        Order {
+            entities: self.entities.clone(),
+            position: self.position,
+            turn: self.turn,
+        }
+    }
+
+    fn clone_from(&mut self, source: &Self) {
+        self.entities.clone_from(&source.entities);
+        self.position = source.position;
+        self.turn = source.turn;
+    }
 }
 
 impl Order {

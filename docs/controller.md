@@ -33,7 +33,10 @@ engine turn loop ── Controller::play_turn(fight, entity) ──▶ leekwars-
   else's action takes its summoner's `Ai` out of its slot. Both save the counter, reset it,
   and bill `saved + spent` unchecked afterwards.
 - **Native controllers** use `leekwars_controller::api` directly with any `Meter` (for
-  instance `FreeMeter`) and the engine `Controller` they implement.
+  instance `FreeMeter`) and the engine `Controller` they implement, or the engine's step API
+  (`step.md`). `leekwars_ls::run_fight_with_natives` plays some entities of a LeekScript fight
+  with native AIs (`NativeAis`: which starting entities, their turns and plants; their summons
+  follow them), each run recorded in `turn_ops` with the cost the native AI reports (G-015).
 - **Console lines**: `debug`, `debugW`, `debugE`, `debugC` are taken over by the controller
   (extra manifest entries, same costs as the library's) so that their lines carry the source
   file and line, as the reference's farmer log does.

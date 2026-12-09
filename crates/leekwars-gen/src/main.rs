@@ -1,6 +1,7 @@
 //! `leekwars-gen`: run and benchmark fights.
 
 mod basic;
+mod step;
 
 #[cfg(feature = "dhat-heap")]
 #[global_allocator]
@@ -47,6 +48,13 @@ enum Command {
         /// Only time fight setup (map generation, placement, start order).
         #[arg(long)]
         setup_only: bool,
+    },
+    /// Step API costs on the benchmark fights: snapshot, copy into a reused state, legal
+    /// actions, apply (one thread).
+    Step {
+        /// Fights to play (seeds 1..=n).
+        #[arg(long, default_value_t = 2_000)]
+        fights: u32,
     },
 }
 
@@ -138,22 +146,24 @@ fn main() -> Result<()> {
     };
     let data = GameData::from_json(&bytes)?;
     let catalog = Catalog::new(&data);
+    let bench_spec = || FightSpec {
+        catalog: &catalog,
+        seed: 0,
+        fight_type: FightType::Solo,
+        context: FightContext::Test,
+        entities: vec![leek("A", 0), leek("B", 1)],
+        redraw_start_order: false,
+        fixed_map: None,
+    };
     match cli.command {
+        Command::Step { fights } => step::run(&bench_spec(), fights),
         Command::Bench {
             fights,
             threads,
             log,
             setup_only,
         } => {
-            let spec = FightSpec {
-                catalog: &catalog,
-                seed: 0,
-                fight_type: FightType::Solo,
-                context: FightContext::Test,
-                entities: vec![leek("A", 0), leek("B", 1)],
-                redraw_start_order: false,
-                fixed_map: None,
-            };
+            let spec = bench_spec();
             if setup_only {
                 let mut total = 0usize;
                 let mut attempts = 0u64;

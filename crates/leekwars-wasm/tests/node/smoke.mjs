@@ -50,11 +50,18 @@ if (existsSync(verdant)) {
       .filter((f) => f.endsWith(".ls"))
       .map((f) => [f, read(join(verdant, f))]),
   );
-  const scenario = JSON.parse(read(join(fixtures, "verdant.json")));
-  for (const team of scenario.teams) for (const e of team.entities) e.ai.files = files;
-  const hash = createHash("sha256").update(generator.runFightJson(JSON.stringify(scenario))).digest("hex");
-  assert.equal(hash, read(join(fixtures, "verdant.result.sha256")).trim());
-  console.log("verdant: same result as Rust");
+  // Same fingerprint as the Rust golden test: a golden recorded for other files is skipped.
+  const fp = createHash("sha256");
+  for (const name of Object.keys(files).sort()) fp.update(name).update("\0").update(files[name]).update("\0");
+  if (fp.digest("hex") !== read(join(fixtures, "verdant.files.sha256")).trim()) {
+    console.log("verdant: skipped (files changed since the golden was recorded)");
+  } else {
+    const scenario = JSON.parse(read(join(fixtures, "verdant.json")));
+    for (const team of scenario.teams) for (const e of team.entities) e.ai.files = files;
+    const hash = createHash("sha256").update(generator.runFightJson(JSON.stringify(scenario))).digest("hex");
+    assert.equal(hash, read(join(fixtures, "verdant.result.sha256")).trim());
+    console.log("verdant: same result as Rust");
+  }
 } else {
   console.log("verdant: skipped (not found)");
 }

@@ -25,7 +25,7 @@ fn fid(id: EntityId) -> i32 {
     i32::from(id.0)
 }
 
-fn geometry_of(attack: &Attack) -> AttackGeometry {
+pub(crate) fn geometry_of(attack: &Attack) -> AttackGeometry {
     AttackGeometry {
         launch: attack.launch,
         min_range: attack.min_range,
@@ -40,7 +40,7 @@ fn code(result: UseResult) -> i32 {
 }
 
 /// Teams and names of the fight's entities, for entity-based areas.
-struct FightRoster<'a>(&'a [Entity]);
+pub(crate) struct FightRoster<'a>(pub(crate) &'a [Entity]);
 
 impl geometry::Roster for FightRoster<'_> {
     fn team(&self, entity: EntityId) -> usize {
@@ -70,7 +70,7 @@ impl Fight<'_> {
         geometry::can_target(&self.map, &geometry_of(attack), from, to)
     }
 
-    fn on_cooldown(&self, id: EntityId, attack: &Attack) -> bool {
+    pub(crate) fn on_cooldown(&self, id: EntityId, attack: &Attack) -> bool {
         let entity = self.entity(id);
         if attack.team_cooldown {
             self.teams[entity.team]
@@ -233,7 +233,7 @@ impl Fight<'_> {
         code(result)
     }
 
-    fn density_blocked(&self, id: EntityId, attack: &Attack, target: CellId) -> bool {
+    pub(crate) fn density_blocked(&self, id: EntityId, attack: &Attack, target: CellId) -> bool {
         let permutation = attack.effects.iter().find(|e| e.kind == EffectType::Invert);
         if !attack.has_effect(EffectType::Teleport) && permutation.is_none() {
             return false;

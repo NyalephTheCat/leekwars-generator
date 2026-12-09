@@ -9,6 +9,7 @@
 - [Rules: AIs (lifecycle, budgets, errors)](rules/ai.md)
 - [Rules: fight functions](rules/fight-functions.md)
 - [Controllers: catalogue and LeekScript AIs](controller.md)
+- [Step API: actions as values, for search](step.md)
 - [Replay](replay.md)
 - [Language bindings](bindings.md)
 - [Performance](performance.md)

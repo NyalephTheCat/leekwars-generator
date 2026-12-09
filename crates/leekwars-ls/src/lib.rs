@@ -9,6 +9,8 @@
 //! - [`run_fight`]: the whole fight — AIs built and seeded in fid order, `beforeFight()`
 //!   hooks, the turns (each entity's AI, summons' closures on their summoner's AI, plant
 //!   awakenings mid-action), the winner, `afterFight()` hooks, registers out;
+//! - [`run_fight_with_natives`]: the same with some entities played by native (Rust) AIs
+//!   ([`NativeAis`]), e.g. search AIs against LeekScript ones;
 //! - the [`HostFunctions`](leekscript_vm::HostFunctions) adapter (module `host`) converts
 //!   LeekScript values to the catalogue's typed arguments and back, bills dynamic charges and
 //!   writes the farmer logs.
@@ -30,4 +32,7 @@ pub use logs::{LogLine, kinds};
 #[cfg(not(target_arch = "wasm32"))]
 pub use plugin::compile_plugin;
 pub use plugin::{AiPlugins, plugin_file_name};
-pub use runner::{EntitySetup, FightOutput, FightSetup, run_fight, run_fight_with_plugins};
+pub use runner::{
+    EntitySetup, FightOutput, FightSetup, NativeAis, run_fight, run_fight_with_natives,
+    run_fight_with_plugins,
+};

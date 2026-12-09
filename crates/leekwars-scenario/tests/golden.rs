@@ -6,7 +6,10 @@
 //!   `duel.result.json` is its result.
 //! - `fixtures/verdant.json`: the public AI verdant against itself, its files read from
 //!   `$LEEKWARS_VERDANT` (default `../old/ls-ai/verdant` next to the repository; skipped when
-//!   absent); `verdant.result.sha256` is the SHA-256 of its result.
+//!   absent); `verdant.result.sha256` is the SHA-256 of its result and `verdant.files.sha256`
+//!   the fingerprint of the files it was computed with (see [`files_hash`]). verdant evolves:
+//!   when its files no longer match the fingerprint, the check is skipped with a message
+//!   (`UPDATE_GOLDEN=1` records the new version).
 
 use std::collections::BTreeMap;
 use std::fs;
@@ -35,8 +38,21 @@ fn update() -> bool {
     std::env::var_os("UPDATE_GOLDEN").is_some()
 }
 
-/// The verdant scenario with its files, when the AI is available.
-fn verdant() -> Option<Scenario> {
+/// Fingerprint of an AI's files: SHA-256 over each `.ls` file in name order, as
+/// `name NUL content NUL` (the bindings' tests compute the same).
+fn files_hash(files: &BTreeMap<String, String>) -> String {
+    let mut h = Sha256::new();
+    for (name, content) in files {
+        h.update(name.as_bytes());
+        h.update([0]);
+        h.update(content.as_bytes());
+        h.update([0]);
+    }
+    format!("{:x}\n", h.finalize())
+}
+
+/// The verdant scenario with its files and their fingerprint, when the AI is available.
+fn verdant() -> Option<(Scenario, String)> {
     let dir = std::env::var_os("LEEKWARS_VERDANT")
         .map(PathBuf::from)
         .unwrap_or_else(|| {
@@ -58,7 +74,7 @@ fn verdant() -> Option<Scenario> {
             }
         }
     }
-    Some(scenario)
+    Some((scenario, files_hash(&files)))
 }
 
 #[test]
@@ -91,15 +107,26 @@ fn duel_matches_its_golden_result() {
 
 #[test]
 fn verdant_matches_its_golden_hash() {
-    let Some(scenario) = verdant() else {
+    let Some((scenario, files)) = verdant() else {
         eprintln!("skipped: verdant not found");
         return;
     };
+    let recorded = fs::read_to_string(fixture("verdant.files.sha256")).unwrap_or_default();
+    if files != recorded && !update() {
+        eprintln!(
+            "skipped: verdant's files changed since the golden was recorded \
+             (fingerprint {} instead of {}); UPDATE_GOLDEN=1 records the new version",
+            files.trim(),
+            recorded.trim()
+        );
+        return;
+    }
     let catalog = catalog();
     let result = run(&scenario, &catalog, &RunOptions::default()).unwrap();
     let hash = format!("{:x}\n", Sha256::digest(to_json(&result)));
     if update() {
         fs::write(fixture("verdant.result.sha256"), &hash).unwrap();
+        fs::write(fixture("verdant.files.sha256"), &files).unwrap();
     }
     assert_eq!(
         hash,

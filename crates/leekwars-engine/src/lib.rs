@@ -10,6 +10,8 @@
 //! - [`geometry`]: launch types and range, line of sight, areas, forced movement, paths.
 //! - [`catalog`], [`entity`], [`effect`], [`fight`]: items, entities, effects and the fight state.
 //! - [`setup`], [`turn`], [`actions`]: fight start, the turn loop, what an AI can do.
+//! - [`step`]: the step API — actions as values, legal actions, apply, advance, snapshots —
+//!   for search and learning.
 //!
 //! The engine is WASM-clean: no threads, files, clocks or network.
 //!
@@ -32,4 +34,5 @@ pub mod rng;
 pub mod setup;
 pub mod start_order;
 pub mod stat;
+pub mod step;
 pub mod turn;

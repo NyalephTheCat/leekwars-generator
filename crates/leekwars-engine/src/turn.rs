@@ -21,6 +21,17 @@ pub trait Controller {
     }
 }
 
+/// How an entity's turn starts.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub(crate) enum TurnStart {
+    /// It died during its turn start: the turn stops there.
+    Dead,
+    /// An awakening plant: no AI on its own turn, the turn ends at once.
+    Asleep,
+    /// Its AI plays.
+    Play,
+}
+
 /// A controller that never acts.
 #[derive(Clone, Copy, Debug, Default)]
 pub struct Passive;
@@ -34,8 +45,17 @@ fn fid(id: EntityId) -> i32 {
 }
 
 impl Fight<'_> {
-    /// Runs the fight to its end.
+    /// Runs the fight to its end. A turn started by the step API ([`Fight::advance`]) is
+    /// handed to `controller` first, then finished.
     pub fn run(&mut self, controller: &mut dyn Controller) {
+        if std::mem::take(&mut self.stepping)
+            && let Some(entity) = self.in_turn
+        {
+            controller.play_turn(self, entity);
+            self.in_turn = None;
+            self.finish_entity_turn(entity);
+            self.end_entity_turn();
+        }
         while !self.finished && self.order.turn() <= self.max_turns {
             let Some(entity) = self.order.current() else {
                 self.finished = true;
@@ -57,6 +77,21 @@ impl Fight<'_> {
 
     /// One entity's turn (turns spec §4.3).
     pub fn play_entity_turn(&mut self, id: EntityId, controller: &mut dyn Controller) {
+        match self.begin_entity_turn(id) {
+            TurnStart::Dead => return,
+            TurnStart::Asleep => {}
+            TurnStart::Play => {
+                self.in_turn = Some(id);
+                controller.play_turn(self, id);
+                self.in_turn = None;
+            }
+        }
+        self.finish_entity_turn(id);
+    }
+
+    /// The start of an entity's turn, up to its AI (turns spec §4.3): `ENTITY_TURN`, cooldowns,
+    /// periodic effects, expiry of the effects it cast.
+    pub(crate) fn begin_entity_turn(&mut self, id: EntityId) -> TurnStart {
         self.log(Action::EntityTurn { entity: fid(id) });
         self.woken.retain(|&(mover, _)| mover != id);
         let awakening_plant = self.is_awakening_plant(id);
@@ -108,12 +143,16 @@ impl Fight<'_> {
             }
         }
         if !self.entity(id).is_alive() {
-            return;
+            TurnStart::Dead
+        } else if awakening_plant {
+            TurnStart::Asleep
+        } else {
+            TurnStart::Play
         }
-        if !awakening_plant {
-            controller.play_turn(self, id);
-        }
-        // End of turn.
+    }
+
+    /// The end of an entity's turn after its AI: counters reset, propagation, `END_TURN`.
+    pub(crate) fn finish_entity_turn(&mut self, id: EntityId) {
         let entity = self.entity_mut(id);
         entity.used_tp = 0;
         entity.used_mp = 0;
@@ -193,7 +232,7 @@ impl Fight<'_> {
     }
 
     /// After an entity's turn: end check, next entity, new round (turns spec §4.2).
-    fn end_entity_turn(&mut self) {
+    pub(crate) fn end_entity_turn(&mut self) {
         if self.is_over() {
             self.finished = true;
             return;

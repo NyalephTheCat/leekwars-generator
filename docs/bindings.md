@@ -159,7 +159,8 @@ The bindings are checked against the Rust API through shared golden files in
   and a C program compiled with `cc`), Python and Node tests check their output is the same
   bytes.
 - `verdant.json` → `verdant.result.sha256`: the public AI verdant against itself (files read
-  from `$LEEKWARS_VERDANT`, default `../old/ls-ai/verdant`; skipped when absent), compared by
+  from `$LEEKWARS_VERDANT`, default `../old/ls-ai/verdant`; skipped when absent, or when its files
+  no longer match `verdant.files.sha256` because verdant evolved), compared by
   SHA-256 of the result.
 
 `UPDATE_GOLDEN=1 cargo test -p leekwars-scenario --test golden` rewrites them after a

@@ -16,12 +16,26 @@ use crate::rng::FightRng;
 use crate::stat::{FightStat, StatVec};
 
 /// A team.
-#[derive(Clone, Debug, Default)]
+#[derive(Debug, Default)]
 pub struct Team {
     /// Members in insertion order (summons appended when created).
     pub members: Vec<EntityId>,
     /// Team chip cooldowns (chip id → remaining), sorted.
     pub cooldowns: Vec<(i32, i32)>,
+}
+
+impl Clone for Team {
+    fn clone(&self) -> Self {
+        Team {
+            members: self.members.clone(),
+            cooldowns: self.cooldowns.clone(),
+        }
+    }
+
+    fn clone_from(&mut self, source: &Self) {
+        self.members.clone_from(&source.members);
+        self.cooldowns.clone_from(&source.cooldowns);
+    }
 }
 
 /// Parameters of an effect to create (the inputs of the generator's `createEffect`).
@@ -147,6 +161,11 @@ pub struct Fight<'c> {
     pub searched_cells: u64,
     pub(crate) deferred_moves: Vec<(EntityId, Option<crate::grid::CellId>, crate::grid::CellId)>,
     next_log_effect: i32,
+    /// The entity whose AI part of the turn is in progress (between its turn start and its
+    /// turn end), if any.
+    pub(crate) in_turn: Option<EntityId>,
+    /// Turns are driven by the step API ([`crate::step`]): `EndTurn` ends them.
+    pub(crate) stepping: bool,
 }
 
 impl<'c> Fight<'c> {
@@ -180,7 +199,75 @@ impl<'c> Fight<'c> {
             deferred_moves: Vec::new(),
             searched_cells: 0,
             next_log_effect: 0,
+            in_turn: None,
+            stepping: false,
         }
+    }
+
+    /// A copy of the fight state for search: everything but the log (empty, logging off).
+    /// The copy can be stepped ([`crate::step`]): a turn in progress when it is taken —
+    /// including the one a [`crate::turn::Controller`] is playing — continues in the copy and
+    /// [`crate::step::Action::EndTurn`] ends it there.
+    pub fn snapshot(&self) -> Fight<'c> {
+        let mut copy = Fight::new(self.catalog, 0, self.fight_type, self.context);
+        copy.copy_from(self);
+        copy
+    }
+
+    /// Makes `self` a [`Fight::snapshot`] of `source`, reusing `self`'s buffers (entities'
+    /// lists, effects, order, teams): no allocation once the buffers are large enough.
+    pub fn copy_from(&mut self, source: &Fight<'c>) {
+        // Exhaustive: a new field must be copied here too.
+        let Fight {
+            catalog,
+            rng,
+            map,
+            entities,
+            teams,
+            order,
+            initial_order,
+            fight_type,
+            context,
+            effects,
+            log: _,
+            log_enabled: _,
+            last_turn_logged,
+            max_turns,
+            awakening,
+            finished,
+            colossus,
+            woken,
+            chest_loot,
+            searched_cells,
+            deferred_moves,
+            next_log_effect,
+            in_turn,
+            stepping: _,
+        } = source;
+        self.catalog = catalog;
+        self.rng = *rng;
+        self.map.clone_from(map);
+        self.entities.clone_from(entities);
+        self.teams.clone_from(teams);
+        self.order.clone_from(order);
+        self.initial_order.clone_from(initial_order);
+        self.fight_type = *fight_type;
+        self.context = *context;
+        self.effects.clone_from(effects);
+        self.log.clear();
+        self.log_enabled = false;
+        self.last_turn_logged = *last_turn_logged;
+        self.max_turns = *max_turns;
+        self.awakening = *awakening;
+        self.finished = *finished;
+        self.colossus = *colossus;
+        self.woken.clone_from(woken);
+        self.chest_loot.clone_from(chest_loot);
+        self.searched_cells = *searched_cells;
+        self.deferred_moves.clone_from(deferred_moves);
+        self.next_log_effect = *next_log_effect;
+        self.in_turn = *in_turn;
+        self.stepping = true;
     }
 
     /// An entity.

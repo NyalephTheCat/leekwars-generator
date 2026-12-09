@@ -81,6 +81,14 @@ def test_errors(data):
 @pytest.mark.skipif(not VERDANT.is_dir(), reason="verdant not found")
 def test_verdant_matches_the_rust_hash(data):
     files = {p.name: p.read_bytes().decode() for p in VERDANT.glob("*.ls")}
+    # Same fingerprint as the Rust golden test: verdant evolves, so a golden recorded for
+    # other files is skipped rather than failed.
+    fp = hashlib.sha256()
+    for name in sorted(files):
+        fp.update(name.encode() + b"\0" + files[name].encode() + b"\0")
+    recorded = (FIXTURES / "verdant.files.sha256").read_text().strip()
+    if fp.hexdigest() != recorded:
+        pytest.skip("verdant's files changed since the golden was recorded")
     scenario = json.loads((FIXTURES / "verdant.json").read_text())
     for team in scenario["teams"]:
         for entity in team["entities"]:

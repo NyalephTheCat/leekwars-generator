@@ -252,12 +252,75 @@ pub(crate) fn drain(st: &mut State, writer: i32, at: usize, out: &mut TurnOutcom
     }
 }
 
-/// The engine controller: plays the AI step of each turn.
-pub(crate) struct LsController {
-    pub st: State,
+/// Native (Rust) AIs playing some starting entities of a fight with LeekScript AIs, with
+/// their summons and plants ([`run_fight_with_natives`]).
+pub trait NativeAis {
+    /// Whether the starting entity `entity` is played natively (its summons follow it).
+    fn plays(&self, entity: EntityId) -> bool;
+
+    /// Plays the turn of `entity`: a native starting entity or one of its summons. Returns
+    /// the cost recorded as the run's operations in [`FightOutput::turn_ops`] (for instance
+    /// the time spent, in microseconds).
+    fn play_turn(&mut self, fight: &mut Fight<'_>, entity: EntityId) -> i64;
+
+    /// Plays the AI of an awakening plant of a native entity woken by `trigger`; returns its
+    /// cost as for [`NativeAis::play_turn`].
+    fn awaken(&mut self, fight: &mut Fight<'_>, plant: EntityId, trigger: EntityId) -> i64 {
+        let _ = (fight, plant, trigger);
+        0
+    }
 }
 
-impl LsController {
+/// The engine controller: plays the AI step of each turn.
+pub(crate) struct LsController<'n> {
+    pub st: State,
+    /// Native AIs and the number of starting entities.
+    pub natives: Option<(&'n mut dyn NativeAis, usize)>,
+}
+
+impl LsController<'_> {
+    /// The native AIs playing `entity` (a starting entity, or a summon of one, followed up
+    /// its summoners).
+    fn native(&mut self, fight: &Fight<'_>, entity: EntityId) -> Option<&mut dyn NativeAis> {
+        let (natives, starting) = self.natives.as_mut()?;
+        let mut root = entity;
+        for _ in 0..fight.entities.len() {
+            if usize::from(root.0) < *starting {
+                return if natives.plays(root) {
+                    Some(&mut **natives)
+                } else {
+                    None
+                };
+            }
+            root = fight.entity(root).owner?;
+        }
+        None
+    }
+
+    /// A native run: recorded like an AI run, with the cost the native AIs report.
+    fn native_run(
+        &mut self,
+        fight: &mut Fight<'_>,
+        entity: EntityId,
+        trigger: Option<EntityId>,
+    ) -> bool {
+        let turn = fight.order.turn();
+        let Some(natives) = self.native(fight, entity) else {
+            return false;
+        };
+        let cost = match trigger {
+            None => natives.play_turn(fight, entity),
+            Some(t) => natives.awaken(fight, entity, t),
+        };
+        self.st.end_execution(entity);
+        self.st
+            .turn_ops
+            .push([i64::from(turn), i64::from(fid(entity)), cost]);
+        true
+    }
+}
+
+impl LsController<'_> {
     /// Runs a starting entity's own turn.
     fn own_turn(&mut self, fight: &mut Fight<'_>, entity: EntityId) {
         let i = usize::from(entity.0);
@@ -377,8 +440,11 @@ impl LsController {
     }
 }
 
-impl Controller for LsController {
+impl Controller for LsController<'_> {
     fn play_turn(&mut self, fight: &mut Fight<'_>, entity: EntityId) {
+        if self.native_run(fight, entity, None) {
+            return;
+        }
         if fight.entity(entity).summon {
             self.summon_turn(fight, entity);
         } else {
@@ -387,6 +453,9 @@ impl Controller for LsController {
     }
 
     fn awaken(&mut self, fight: &mut Fight<'_>, plant: EntityId, trigger: EntityId) {
+        if self.native_run(fight, plant, Some(trigger)) {
+            return;
+        }
         awaken(fight, &mut self.st, plant, trigger, None);
     }
 }
@@ -584,7 +653,7 @@ fn jit_compile(source: &AiSource) -> (CompiledAi, Option<Rc<dyn Backend>>) {
 
 /// Plays a whole fight with the entities' LeekScript AIs.
 pub fn run_fight(setup: &FightSetup<'_>) -> FightOutput {
-    run_fight_with(setup, None)
+    run_fight_with(setup, None, None)
 }
 
 /// [`run_fight`], the AIs that have a compiled plugin in `plugins` running from it (native
@@ -592,10 +661,28 @@ pub fn run_fight(setup: &FightSetup<'_>) -> FightOutput {
 /// plugin that cannot be loaded makes its entities' AI invalid (`INVALID_AI` with the
 /// reason). On wasm32 the plugins are ignored: the AIs are compiled from their sources.
 pub fn run_fight_with_plugins(setup: &FightSetup<'_>, plugins: &AiPlugins) -> FightOutput {
-    run_fight_with(setup, Some(plugins))
+    run_fight_with(setup, Some(plugins), None)
 }
 
-fn run_fight_with(setup: &FightSetup<'_>, plugins: Option<&AiPlugins>) -> FightOutput {
+/// [`run_fight`] (or [`run_fight_with_plugins`] with `plugins`) where the starting entities
+/// `natives` [plays](NativeAis::plays) are played by native AIs instead, with their summons
+/// and plants: their [`EntitySetup::ai`] is ignored (they have no LeekScript AI, no hooks and
+/// no `NO_AI_EQUIPPED` warning), their runs are recorded in [`FightOutput::turn_ops`] with the
+/// cost the native AIs report. Plants woken by a native entity's own action run through the
+/// controller that native AI passes to the action functions.
+pub fn run_fight_with_natives(
+    setup: &FightSetup<'_>,
+    plugins: Option<&AiPlugins>,
+    natives: &mut dyn NativeAis,
+) -> FightOutput {
+    run_fight_with(setup, plugins, Some(natives))
+}
+
+fn run_fight_with(
+    setup: &FightSetup<'_>,
+    plugins: Option<&AiPlugins>,
+    natives: Option<&mut dyn NativeAis>,
+) -> FightOutput {
     let mut fight = Fight::setup(&setup.spec);
     fight.max_turns = setup.max_turns;
     fight.map.compute_components();
@@ -620,6 +707,10 @@ fn run_fight_with(setup: &FightSetup<'_>, plugins: Option<&AiPlugins>) -> FightO
     let mut cache: Vec<((i64, AiSource), CompiledAi)> = Vec::new();
     for i in 0..n {
         let id = EntityId(i as u16);
+        if natives.as_ref().is_some_and(|nat| nat.plays(id)) {
+            st.slots.push(None);
+            continue;
+        }
         let Some(source) = setup.entities.get(i).and_then(|e| e.ai.as_ref()) else {
             st.logs.system_plain(
                 fid(id),
@@ -690,7 +781,10 @@ fn run_fight_with(setup: &FightSetup<'_>, plugins: Option<&AiPlugins>) -> FightO
     }
 
     fight.start();
-    let mut controller = LsController { st };
+    let mut controller = LsController {
+        st,
+        natives: natives.map(|nat| (nat, n)),
+    };
     fight.run(&mut controller);
     let mut st = controller.st;
 

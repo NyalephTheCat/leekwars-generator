@@ -42,6 +42,15 @@ sampling profiler (`perf` is not available on the measuring machine):
 The exact replay of the whole corpus is re-run after every optimisation: behaviour and random
 draws are unchanged.
 
+## Step API
+
+`leekwars-gen step --fights 2000` plays the benchmark fights through the step API and times,
+at every turn start: a snapshot (0.56 µs), a copy into a reused state (0.12 µs), the legal
+actions (11.9 µs for 323 actions; 12.7 µs for the 58 left after pruning) and applying each
+pruned action to a copy (0.05 µs). Same machine, CPU 2. The split of the turn loop for the
+step API left the benchmark unchanged (52.5k fights/s before and after on that core, within
+run-to-run noise). Details: `step.md`.
+
 ## Next
 
 - A sampling profile (needs `perf`) to find the last percent on one core.

@@ -101,3 +101,30 @@ The generic call wrapper's behaviour (fight functions §13) is reproduced from t
 parameter types of the overload chosen by the argument count, not per function: `integer` →
 integer conversion, `integer?` → number or `null` else the result type's default, arrays →
 array or the default. Per-function quirks are then handled in the adapter.
+
+## G-014 — Step API on the plain fight, legal actions with documented pruning · 2026-12-09
+
+Search and learning drive the engine through `leekwars_engine::step`: `Action` values (walk
+along a path, equip, use the weapon or a chip on a cell, resurrect, end the turn),
+`legal_actions` in a fixed order, `apply` through the existing action functions (so the rules,
+draws and log cannot diverge from a controller's), `advance` to run turns until a chosen
+entity's turn starts (other turns played by a given controller), and `snapshot` / `copy_from`
+copies without the log. It works on the ordinary `Fight` rather than a separate state type:
+`play_entity_turn` is split into its turn start and turn end, and the fight records whose turn
+is in progress and whether the step API drives it. Legal actions omit only what cannot change
+the state beyond TP and MP: walks other than one shortest path per destination, equipping the
+held weapon, `say`/`show`/`lama`, resurrection chips used as plain chips; an opt-in pruning
+drops casts that hit nobody. Moves carry their path so that a step controller reproduces any
+controller's log exactly. The design's `Profile` type parameter (D-007) is not introduced:
+copies already leave the log out (G-007).
+
+## G-015 — Native AIs inside LeekScript fights · 2026-12-09
+
+`leekwars_ls::run_fight_with_natives` plays the entities a `NativeAis` object claims (starting
+entities, with their summons and plants) by native code, the others by their LeekScript AIs,
+everything else unchanged (`run_fight` is the same function with no natives). A native run is
+recorded in `turn_ops` with the cost the native AI reports (the lab records microseconds), so
+batch summaries count native runs like AI runs. Native entities get no hooks and no
+`NO_AI_EQUIPPED` warning. A plant woken by a native entity's own action runs through the
+controller that native AI passes to the action functions.
+
