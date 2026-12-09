@@ -213,6 +213,7 @@ pub fn compare_all(
     catalog: &Catalog,
     refresh: bool,
     only: Option<&str>,
+    jit: bool,
 ) -> Result<(String, String)> {
     let dump = std::env::var_os("ORACLE_DUMP").map(PathBuf::from);
     let text = fs::read_to_string(scenarios)
@@ -242,7 +243,7 @@ pub fn compare_all(
                     let value = if skip {
                         Value::Null
                     } else {
-                        match std::panic::catch_unwind(|| ours::play(scenario, catalog)) {
+                        match std::panic::catch_unwind(|| ours::play(scenario, catalog, jit)) {
                             Ok(Ok(v)) => v,
                             Ok(Err(e)) => json!({"error": e.to_string()}),
                             Err(_) => json!({"error": "panic"}),

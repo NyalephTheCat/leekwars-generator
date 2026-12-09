@@ -79,6 +79,9 @@ pub enum OracleCommand {
         /// Only the scenarios whose line contains this text.
         #[arg(long)]
         only: Option<String>,
+        /// Run our side's AIs with the JIT (`leekscript-jit`) instead of the interpreter.
+        #[arg(long)]
+        jit: bool,
         #[command(flatten)]
         exec: ExecArgs,
     },
@@ -221,6 +224,7 @@ pub fn main(command: OracleCommand) -> Result<()> {
             mismatches,
             refresh,
             only,
+            jit,
             exec,
         } => {
             let catalog = catalog(&paths, exec.snapshot.as_deref())?;
@@ -231,6 +235,7 @@ pub fn main(command: OracleCommand) -> Result<()> {
                 &catalog,
                 refresh,
                 only.as_deref(),
+                jit,
             )?;
             print!("{report}");
             if let Some(path) = mismatches {

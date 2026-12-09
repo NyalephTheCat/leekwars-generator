@@ -90,6 +90,7 @@ fn fight(catalog: &Catalog, ais: [Option<AiSource>; 2], chips: [Vec<i32>; 2]) ->
         ],
         max_turns: 20,
         draw_check_life: false,
+        jit: false,
     };
     run_fight(&setup)
 }
@@ -232,6 +233,7 @@ fn team_fight(catalog: &Catalog, code: &str) -> Vec<String> {
             .collect(),
         max_turns: 1,
         draw_check_life: false,
+        jit: false,
     };
     let out = run_fight(&setup);
     out.ai_logs[&0]

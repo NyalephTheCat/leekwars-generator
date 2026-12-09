@@ -102,8 +102,8 @@ fn oracle_file_id(farmer: i64, ai: &AiSource) -> i64 {
     i64::from(hash & 0xfff_ffff)
 }
 
-/// Plays a scenario; returns the oracle-shaped response.
-pub fn play(scenario: &Value, catalog: &Catalog) -> Result<Value> {
+/// Plays a scenario (with the JIT when `jit`); returns the oracle-shaped response.
+pub fn play(scenario: &Value, catalog: &Catalog, jit: bool) -> Result<Value> {
     let fight_type = code(scenario.get("type"), &FIGHT_TYPES, 0)?;
     let context = code(scenario.get("context"), &CONTEXTS, 2)?;
     let seed = int(scenario, "seed", 1) as i32;
@@ -233,6 +233,7 @@ pub fn play(scenario: &Value, catalog: &Catalog) -> Result<Value> {
             .get("draw_check_life")
             .and_then(Value::as_bool)
             .unwrap_or(false),
+        jit,
     };
     let out = run_fight(&setup);
     let actions: Vec<Value> = out

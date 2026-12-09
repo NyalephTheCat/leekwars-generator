@@ -4,7 +4,7 @@ use std::collections::BTreeMap;
 use std::rc::Rc;
 
 use leekscript_runtime::{RuntimeError, Value};
-use leekscript_vm::{Ai, AiOptions, HostVm, TurnOutcome};
+use leekscript_vm::{Ai, AiOptions, Backend, HostVm, TurnOutcome};
 use leekwars_controller::FightInfo;
 use leekwars_controller::api::{Mailbox, Phase, Registers, SayInbox, codes};
 use leekwars_engine::fight::Fight;
@@ -44,6 +44,10 @@ pub struct FightSetup<'c> {
     pub max_turns: i32,
     /// Life tie-break for draws.
     pub draw_check_life: bool,
+    /// Run the AIs with the JIT (`leekscript-jit`) instead of the interpreter: same
+    /// results, operations and logs. Compiled programs and their native code are then cached
+    /// per thread across fights. On wasm32 (no native code generation) the interpreter runs.
+    pub jit: bool,
 }
 
 /// What a fight produced.
@@ -545,6 +549,34 @@ fn run_hook(fight: &mut Fight<'_>, st: &mut State, entity: EntityId, name: &str,
     }
 }
 
+/// Per-thread cache of the AIs compiled for the JIT (program and native code), by source.
+type JitCache = Vec<(AiSource, CompiledAi, Option<Rc<dyn Backend>>)>;
+
+thread_local! {
+    static JIT_CACHE: std::cell::RefCell<JitCache> = const { std::cell::RefCell::new(Vec::new()) };
+}
+
+/// Compiles an AI and its native code, or takes them from the thread's cache.
+fn jit_compile(source: &AiSource) -> (CompiledAi, Option<Rc<dyn Backend>>) {
+    JIT_CACHE.with(|cache| {
+        let mut cache = cache.borrow_mut();
+        if let Some((_, c, b)) = cache.iter().find(|(s, ..)| s == source) {
+            return (c.clone(), b.clone());
+        }
+        let c = compile(source);
+        #[cfg(not(target_arch = "wasm32"))]
+        let b = leekscript_jit::backend(&c.compiled);
+        // No native code generation on wasm32: the interpreter gives the same results.
+        #[cfg(target_arch = "wasm32")]
+        let b = None;
+        if cache.len() >= 32 {
+            cache.remove(0);
+        }
+        cache.push((source.clone(), c.clone(), b.clone()));
+        (c, b)
+    })
+}
+
 /// Plays a whole fight with the entities' LeekScript AIs.
 pub fn run_fight(setup: &FightSetup<'_>) -> FightOutput {
     let mut fight = Fight::setup(&setup.spec);
@@ -583,13 +615,18 @@ pub fn run_fight(setup: &FightSetup<'_>) -> FightOutput {
             continue;
         };
         let key = (setup.entities[i].ai_owner, source.clone());
-        let compiled = match cache.iter().find(|(k, _)| *k == key) {
-            Some((_, c)) => c.clone(),
-            None => {
-                let c = compile(source);
-                cache.push((key, c.clone()));
-                c
-            }
+        let (compiled, backend) = if setup.jit {
+            jit_compile(source)
+        } else {
+            let c = match cache.iter().find(|(k, _)| *k == key) {
+                Some((_, c)) => c.clone(),
+                None => {
+                    let c = compile(source);
+                    cache.push((key, c.clone()));
+                    c
+                }
+            };
+            (c, None)
         };
         let entity = fight.entity(id);
         let cores = i64::from(entity.stat(FightStat::Cores));
@@ -602,7 +639,11 @@ pub fn run_fight(setup: &FightSetup<'_>) -> FightOutput {
                 ..AiOptions::default()
             },
         )
-        .ok();
+        .ok()
+        .map(|mut ai| {
+            ai.set_backend(backend.clone());
+            ai
+        });
         if let Some(message) = &compiled.error {
             st.logs.system_plain(
                 fid(id),
