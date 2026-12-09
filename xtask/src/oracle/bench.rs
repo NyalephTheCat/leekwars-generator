@@ -42,7 +42,14 @@ fn play_all(
 }
 
 /// Runs the benchmark.
-pub fn bench(scenarios: &Path, catalog: &Catalog, plugin_dir: &Path, rounds: usize) -> Result<()> {
+pub fn bench(
+    scenarios: &Path,
+    catalog: &Catalog,
+    plugin_dir: &Path,
+    rounds: usize,
+    modes: &[String],
+    load_times: bool,
+) -> Result<()> {
     let text = std::fs::read_to_string(scenarios)
         .with_context(|| format!("reading {}", scenarios.display()))?;
     let values = parse_lines(&text)?;
@@ -51,14 +58,55 @@ pub fn bench(scenarios: &Path, catalog: &Catalog, plugin_dir: &Path, rounds: usi
     }
     let plugins = ours::compile_plugins(&values, plugin_dir)?;
     let sources = ours::ai_sources(&values);
-    let manifest_hash = leekwars_ls::manifest().hash();
 
+    for mode in modes {
+        if !["interpreter", "jit", "plugin"].contains(&mode.as_str()) {
+            bail!("unknown mode `{mode}` (interpreter, jit, plugin)");
+        }
+    }
+    if load_times {
+        load_table(&sources, &plugins, plugin_dir)?;
+    }
+
+    println!(
+        "\n{} fights, single thread, best of {rounds} round(s):",
+        values.len()
+    );
+    println!("{:<14} {:>10} {:>10}", "mode", "seconds", "fights/s");
+    for (name, jit, plugins) in [
+        ("interpreter", false, None),
+        ("jit", true, None),
+        ("plugin", false, Some(&plugins)),
+    ] {
+        if !modes.iter().any(|m| m == name) {
+            continue;
+        }
+        let mut best = Duration::MAX;
+        for _ in 0..rounds {
+            best = best.min(play_all(&values, catalog, jit, plugins)?);
+        }
+        println!(
+            "{name:<14} {:>10.2} {:>10.1}",
+            best.as_secs_f64(),
+            values.len() as f64 / best.as_secs_f64()
+        );
+    }
+    Ok(())
+}
+
+/// Prints the AI load times: compilation, native code, plugin build and plugin load.
+fn load_table(
+    sources: &[leekwars_ls::AiSource],
+    plugins: &AiPlugins,
+    plugin_dir: &Path,
+) -> Result<()> {
+    let manifest_hash = leekwars_ls::manifest().hash();
     println!("AI load time (median of 20, per distinct AI):");
     println!(
         "{:<24} {:>12} {:>14} {:>14} {:>14}",
         "AI", "compile ms", "+ JIT ms", "plugin build", "plugin load"
     );
-    for source in &sources {
+    for source in sources {
         let compile = median(20, || {
             leekwars_ls::compile(source);
             Ok(())
@@ -90,25 +138,5 @@ pub fn bench(scenarios: &Path, catalog: &Catalog, plugin_dir: &Path, rounds: usi
         );
     }
 
-    println!(
-        "\n{} fights, single thread, best of {rounds} round(s):",
-        values.len()
-    );
-    println!("{:<14} {:>10} {:>10}", "mode", "seconds", "fights/s");
-    for (name, jit, plugins) in [
-        ("interpreter", false, None),
-        ("jit", true, None),
-        ("plugin", false, Some(&plugins)),
-    ] {
-        let mut best = Duration::MAX;
-        for _ in 0..rounds {
-            best = best.min(play_all(&values, catalog, jit, plugins)?);
-        }
-        println!(
-            "{name:<14} {:>10.2} {:>10.1}",
-            best.as_secs_f64(),
-            values.len() as f64 / best.as_secs_f64()
-        );
-    }
     Ok(())
 }

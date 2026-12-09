@@ -107,6 +107,12 @@ pub enum OracleCommand {
         /// Game data snapshot (default: latest under `$LEEKWARS_PRIVATE/data/game`).
         #[arg(long)]
         snapshot: Option<PathBuf>,
+        /// The modes to time (`interpreter`, `jit`, `plugin`).
+        #[arg(long, value_delimiter = ',', default_value = "interpreter,jit,plugin")]
+        modes: Vec<String>,
+        /// Skip the AI load times (compilation, native code, plugin build and load).
+        #[arg(long)]
+        no_load_times: bool,
     },
     /// Write a scenario set (JSON Lines): `probes`, `behaviour`, `verdant`, or `private`
     /// (`$LEEKWARS_PRIVATE_AI`: the private AI's folder, entry `main.ls`).
@@ -283,10 +289,19 @@ pub fn main(command: OracleCommand) -> Result<()> {
             plugin_cache,
             rounds,
             snapshot,
+            modes,
+            no_load_times,
         } => {
             let catalog = catalog(&paths, snapshot.as_deref())?;
             let dir = plugin_cache.unwrap_or_else(|| paths.root.join("target").join("ai-plugins"));
-            bench::bench(&scenarios, &catalog, &dir, rounds.max(1))
+            bench::bench(
+                &scenarios,
+                &catalog,
+                &dir,
+                rounds.max(1),
+                &modes,
+                !no_load_times,
+            )
         }
         OracleCommand::Scenarios { set, output, count } => {
             let lines = scenarios::generate(&paths, &set, count)?;
