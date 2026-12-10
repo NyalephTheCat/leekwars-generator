@@ -143,38 +143,67 @@ left out). Mobs speak one number on almost every turn (90–97 %).
 
 ## 7. The fighters (every other mob)
 
-Our model, a generic fighter driven by the mob's items, fitted to the records (`mobs.rs`):
+**Kits are drawn per fight.** The records never list mob chips, but what each instance uses
+over a whole fight varies: Fennel King's knights show (elevation, fortress), (armor,
+elevation) or (armor, cure) on top of flame, protein and remission; squires (motivation,
+rampart) or (protein, wall); in 52 of 271 Nasu fights no warrior ever casts shield or wall,
+while the others cast both from turn 1. Same-type mobs of one fight differ (knights: 133 of
+152 fights), so the draw is per instance. `bosses.json` keeps, per mob, the chip sets used by
+every instance that played at least 8 turns, with counts (`kits`); each simulated instance
+draws one by its count, keeping the boss mechanics' chips (`MobSpec::draw_chips`).
 
-1. Antidote when poisoned; heals below 60 % life.
-2. Buffs and shields not active yet, on itself (or the nearest ally for chips with a minimum
-   range).
-3. Heals on allies below 50 %.
+Our model of their turns, a generic fighter driven by its kit, fitted to the records
+(`mobs.rs`):
+
+1. Antidote when poisoned.
+2. Heals (elevation included): the hurt ally or itself (life below max, crystals and Graal
+   excepted) with the lowest life share it can reach this turn, walking there first. Seitos
+   bandage whoever is hurt within MP + range 9 times in 10, and pick the lowest share 7 times
+   in 10; heals come before the attack (a knight heals, then swings once).
+3. Buffs and shields not active yet, on itself (or the nearest ally without it for chips with
+   a minimum range), **within the TP the turn's attack leaves**: a knight that can reach an
+   enemy swings its sword twice (12 of its 14 TP) and skips its 3-TP protein; far from the
+   enemies it buffs.
 4. When an enemy is within its engagement distance (seito 11, warrior 13, others the whole
    map): attacks with the item of best expected damage from a cell within its MP, again while
-   TP last; else moves toward the nearest enemy (teleporting when far) and attacks again.
+   TP last (area attacks may aim at a cell next to the enemy, as warriors' rockfalls do);
+   else moves toward the nearest enemy (teleporting when far) and attacks again.
 5. Liberation on an enemy carrying 2+ effects of its allies; then walks toward the enemy with
    the MP left.
 
 Each mob only uses the items its real counterpart uses on ≥ 3 % of its turns, most used first
-(`rates` in `bosses.json`, measured by `boss-check`). Invincible enemies are not targeted.
+(`rates` in `bosses.json`). Invincible enemies are not targeted.
 
 ## 8. Agreement with the records
 
-`boss-check <game data> <records.jsonl> --min-id 54000000` replays every record; before each
-mob turn it copies the board, plays our mob on the copy and compares with the real turn (438
-records, 28,795 mob turns up to the replays' divergences):
+`boss-check <game data> <records.jsonl> --min-id 54000000 --kits observed` replays every
+record; before each mob turn it copies the board, gives each mob the chips its record shows it
+using (§7: the kit is drawn per fight, so it cannot be predicted, only its distribution), plays
+our mob on the copy and compares with the real turn (438 records, 28,795 mob turns up to the
+replays' divergences). `--features out.jsonl` also writes the board each mob saw and what it
+did, for fitting.
 
 | Mob | Turns | Same items | Item Jaccard | Same 1st item | Same targets | Acts/idles alike | Special decisions | Cipher number |
 |---|---|---|---|---|---|---|---|---|
-| Graal (Fennel King) | 484 | 94.8 % | 0.95 | 94.8 % | 93.8 % | 94.8 % | 156/156 | — |
-| Graal (F&P) | 145 | 91.0 % | 0.91 | 91.0 % | 89.7 % | 91.0 % | 41/41 | — |
+| Graal (Fennel King) | 484 | 94.8 % | 0.95 | 94.8 % | 93.8 % | 94.8 % | 156/156 | 100.0 % |
+| Graal (F&P) | 145 | 91.0 % | 0.91 | 91.0 % | 89.7 % | 91.0 % | 41/41 | 100.0 % |
 | crystals | 3,925 | 100 % | 1.00 | 100 % | 100 % | 100 % | — | — |
-| nasu_seito | 4,517 | 74.4 % | 0.82 | 81.0 % | 90.3 % | 91.5 % | — | — |
-| nasu_warrior | 5,758 | 50.2 % | 0.64 | 41.6 % | 75.4 % | 82.1 % | — | — |
-| nasu_samurai | 1,479 | 28.5 % | 0.45 | 39.8 % | 50.4 % | 91.5 % | — | — |
-| fennel_knight (FK) | 3,716 | 6.4 % | 0.26 | 20.4 % | 52.7 % | 84.5 % | — | — |
-| evil_pumpkin (EP) | 530 | 1.7 % | 0.29 | 40.9 % | 23.0 % | 97.0 % | 167/270 | 97.2 % |
-| **all** | 28,795 | 43.2 % | 0.58 | 51.0 % | 61.6 % | 89.8 % | 1,171/1,604 | 96.7 % |
+| nasu_seito | 4517 | 90.9 % | 0.95 | 92.7 % | 93.6 % | 98.5 % | 0/0 | 100.0 % |
+| nasu_warrior | 5758 | 78.5 % | 0.87 | 57.9 % | 78.0 % | 96.1 % | 0/0 | 100.0 % |
+| nasu_samurai | 1479 | 37.6 % | 0.55 | 47.9 % | 58.8 % | 93.9 % | 0/0 | 100.0 % |
+| nasu_ronin | 924 | 25.8 % | 0.52 | 42.5 % | 63.9 % | 98.8 % | 0/0 | 100.0 % |
+| fennel_knight (FK) | 3716 | 55.1 % | 0.69 | 58.6 % | 59.3 % | 95.2 % | 0/0 | 100.0 % |
+| fennel_squire (FK) | 1416 | 30.6 % | 0.47 | 41.4 % | 17.7 % | 77.8 % | 0/0 | 100.0 % |
+| fennel_king (FK) | 979 | 33.3 % | 0.51 | 31.4 % | 39.2 % | 97.7 % | 0/0 | 100.0 % |
+| fennel_scribe (FK) | 849 | 19.8 % | 0.42 | 23.7 % | 17.2 % | 98.6 % | 0/0 | 100.0 % |
+| evil_pumpkin (EP) | 530 | 7.9 % | 0.41 | 44.7 % | 22.5 % | 97.0 % | 167/270 | 97.2 % |
+| hubbard (EP) | 409 | 15.6 % | 0.51 | 48.2 % | 31.1 % | 95.4 % | 111/148 | 92.7 % |
+| turban (EP) | 328 | 17.4 % | 0.57 | 54.6 % | 19.8 % | 97.3 % | 91/101 | 97.0 % |
+| warty (EP) | 387 | 56.8 % | 0.82 | 57.6 % | 27.1 % | 98.4 % | 114/153 | 97.7 % |
+| **all** | 28795 | 62.2 % | 0.74 | 64.4 % | 65.2 % | 95.5 % | 1171/1604 | 96.7 % |
+
+With every chip of the arena instead of the observed kit (the earlier measure): 50.2 % same
+items (43.2 % before the kits, heals and TP reserve of §7).
 
 "Same items": the same multiset of items used in the turn; "special": awakenings, checks,
 protections, kill, apocalypse. The boss mechanics (Graal, crystals, protections, cipher checks)
