@@ -11,6 +11,8 @@
 //!   awakenings mid-action), the winner, `afterFight()` hooks, registers out;
 //! - [`run_fight_with_natives`]: the same with some entities played by native (Rust) AIs
 //!   ([`NativeAis`]), e.g. search AIs against LeekScript ones;
+//! - [`run_fight_profiled`]: the same, the operations of some entities' AIs attributed to
+//!   their functions and source lines ([`profile`]);
 //! - the [`HostFunctions`](leekscript_vm::HostFunctions) adapter (module `host`) converts
 //!   LeekScript values to the catalogue's typed arguments and back, bills dynamic charges and
 //!   writes the farmer logs.
@@ -25,6 +27,7 @@ mod convert;
 mod host;
 mod logs;
 mod plugin;
+pub mod profile;
 mod runner;
 
 pub use compile::{AiSource, CompiledAi, compile, manifest};
@@ -32,7 +35,8 @@ pub use logs::{LogLine, kinds};
 #[cfg(not(target_arch = "wasm32"))]
 pub use plugin::compile_plugin;
 pub use plugin::{AiPlugins, plugin_file_name};
+pub use profile::{AiProfile, FunctionSample, RunKind, RunProfile};
 pub use runner::{
-    EntitySetup, FightOutput, FightSetup, NativeAis, run_fight, run_fight_with_natives,
-    run_fight_with_plugins,
+    EntitySetup, FightOutput, FightSetup, NativeAis, run_fight, run_fight_profiled,
+    run_fight_with_natives, run_fight_with_plugins,
 };

@@ -12,7 +12,8 @@ use leekwars_engine::stat::{FightStat, StatVec};
 use leekwars_engine::step::Action as StepAction;
 use leekwars_fightlog::Action;
 use leekwars_ls::{
-    AiSource, EntitySetup, FightOutput, FightSetup, NativeAis, run_fight, run_fight_with_natives,
+    AiSource, EntitySetup, FightOutput, FightSetup, NativeAis, RunKind, run_fight,
+    run_fight_profiled, run_fight_with_natives,
 };
 
 /// Weapons, chips and summon templates of the 2026-12-06 snapshot (the replay fixture).
@@ -256,6 +257,66 @@ fn logs_errors_summons_and_registers() {
             .any(|l| l[2].as_str().is_some_and(|s| s.starts_with("bulb ")))
     );
     assert_eq!(out.registers[&1], vec![("a".to_owned(), "20".to_owned())]);
+}
+
+#[test]
+fn profiled_fight() {
+    let catalog = catalog();
+    let code = "include('lib.leek');\nhelper();\nif (getTurn() == 2) { var f = null; f(); }\nif (getTurn() == 3) { var x = [1]; x = x[0](); }\nfor (var c in [getCell() + 1, getCell() - 1, getCell() + 18, getCell() - 18, getCell() + 17, getCell() - 17]) { if (summon(CHIP_PUNY_BULB, c, function() { debug('bulb ' + getEntity()); }) > 0) break; }\nuseWeapon(getNearestEnemy());\n";
+    let setup = setup(
+        &catalog,
+        [
+            Some(ai(&[
+                ("main.leek", code),
+                (
+                    "lib.leek",
+                    "function helper() { debug('turn ' + getTurn()); }",
+                ),
+            ])),
+            Some(ai(&[("b.leek", SHOOTER)])),
+        ],
+        [vec![73], vec![]],
+    );
+    let plain = run_fight(&setup);
+    let (out, profiles) = run_fight_profiled(&setup, None, None, &[0]);
+    // The same fight.
+    assert_eq!(format!("{:?}", plain.actions), format!("{:?}", out.actions));
+    assert_eq!(plain.ai_logs, out.ai_logs);
+    assert_eq!(plain.turn_ops, out.turn_ops);
+    assert_eq!(plain.winner, out.winner);
+    assert_eq!(profiles.len(), 1);
+    let p = &profiles[0];
+    assert_eq!(p.fid, 0);
+    assert_eq!(p.profile.total, p.runs.iter().map(|r| r.ops).sum::<i64>());
+    assert_eq!(p.profile.runs, p.runs.len() as u64);
+    let turns: Vec<_> = p.runs.iter().filter(|r| r.kind == RunKind::Turn).collect();
+    let own: Vec<_> = out.turn_ops.iter().filter(|r| r[1] == 0).collect();
+    assert_eq!(turns.len(), own.len());
+    for (run, t) in turns.iter().zip(&own) {
+        assert_eq!(i64::from(run.turn), t[0]);
+        // Fatal errors add the farmer-log charges after the run.
+        assert!(
+            [0, 10_000, 20_000].contains(&(t[2] - run.ops)),
+            "{run:?} {t:?}"
+        );
+        assert_eq!(
+            run.functions.iter().map(|f| f.self_ops).sum::<i64>(),
+            run.ops
+        );
+    }
+    let helper = p.profile.function("helper").expect("helper");
+    assert_eq!((helper.file.as_str(), helper.line), ("lib.leek", 1));
+    assert_eq!(helper.calls, turns.len() as u64);
+    // The bulb's closure ran on this AI object, profiled as a summon's run.
+    let summons = p.runs.iter().filter(|r| r.kind == RunKind::Summon).count();
+    assert!(summons > 0);
+    let bulb = p
+        .profile
+        .function("lambda@main.leek:5")
+        .expect("bulb closure");
+    assert_eq!(bulb.calls, summons as u64);
+    // The other side was not profiled.
+    assert!(run_fight_profiled(&setup, None, None, &[]).1.is_empty());
 }
 
 /// The private AI (`LEEKWARS_PRIVATE_AI`: its folder, entry `main.ls`) plays a fight without

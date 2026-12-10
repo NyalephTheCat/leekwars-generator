@@ -20,6 +20,7 @@ use crate::compile::{AiSource, CompiledAi, compile};
 use crate::host::{ENTITY_DIED, LsHost};
 use crate::logs::{FarmerLogs, LogLine, kinds};
 use crate::plugin::AiPlugins;
+use crate::profile::{AiProfile, RunKind};
 
 /// A starting entity's controller data.
 #[derive(Clone, Debug, Default)]
@@ -115,6 +116,8 @@ pub(crate) struct State {
     pub running: Vec<usize>,
     /// Notifications sent, by farmer.
     pub notifications: BTreeMap<i64, u32>,
+    /// Operation profiles of the profiled AIs, by starting fid.
+    pub profiles: Vec<Option<AiProfile>>,
 }
 
 impl State {
@@ -154,6 +157,21 @@ impl State {
                 self.summon_fns.resize_with(i + 1, || None);
             }
             self.summon_fns[i] = Some(f);
+        }
+    }
+
+    /// Records the run the AI object of starting entity `owner` just finished, when it is
+    /// profiled.
+    pub fn profile_run(
+        &mut self,
+        owner: usize,
+        ai: &mut Ai,
+        turn: i32,
+        kind: RunKind,
+        entity: EntityId,
+    ) {
+        if let Some(Some(p)) = self.profiles.get_mut(owner) {
+            p.add_run(ai, turn, kind, usize::from(entity.0));
         }
     }
 
@@ -376,6 +394,7 @@ impl LsController<'_> {
             }
         };
         self.st.running.pop();
+        self.st.profile_run(i, &mut ai, turn, RunKind::Turn, entity);
         drain(&mut self.st, fid(entity), last_action(fight), &mut out);
         if let Some(e) = &out.error {
             let mut extra = 0;
@@ -429,6 +448,8 @@ impl LsController<'_> {
                 ai.call(&mut host, &f, &args)
             };
             self.st.running.pop();
+            self.st
+                .profile_run(oi, &mut ai, turn, RunKind::Summon, summon);
             drain(&mut self.st, fid(owner), last_action(fight), &mut out);
             if let Some(e) = &out.error {
                 let trace = out.trace.clone().unwrap_or_default();
@@ -553,6 +574,7 @@ pub(crate) fn awaken(
                         ai.call(&mut host, &f, &args)
                     };
                     st.running.pop();
+                    st.profile_run(oi, &mut ai, turn, RunKind::Awakening, plant);
                     let spent = ai.ctx().ops.operations();
                     ai.ctx_mut().ops.reset();
                     ai.ctx_mut()
@@ -623,6 +645,12 @@ fn run_hook(fight: &mut Fight<'_>, st: &mut State, entity: EntityId, name: &str,
         ai.call(&mut host, &hook, &[])
     };
     st.running.pop();
+    let kind = if name == "beforeFight" {
+        RunKind::BeforeFight
+    } else {
+        RunKind::AfterFight
+    };
+    st.profile_run(i, &mut ai, fight.order.turn(), kind, entity);
     drain(st, fid(entity), last_action(fight), &mut out);
     if let Some(e) = &out.error {
         let mut extra = 0;
@@ -667,7 +695,7 @@ fn jit_compile(source: &AiSource) -> (CompiledAi, Option<Rc<dyn Backend>>) {
 
 /// Plays a whole fight with the entities' LeekScript AIs.
 pub fn run_fight(setup: &FightSetup<'_>) -> FightOutput {
-    run_fight_with(setup, None, None)
+    run_fight_with(setup, None, None, &[]).0
 }
 
 /// [`run_fight`], the AIs that have a compiled plugin in `plugins` running from it (native
@@ -675,7 +703,7 @@ pub fn run_fight(setup: &FightSetup<'_>) -> FightOutput {
 /// plugin that cannot be loaded makes its entities' AI invalid (`INVALID_AI` with the
 /// reason). On wasm32 the plugins are ignored: the AIs are compiled from their sources.
 pub fn run_fight_with_plugins(setup: &FightSetup<'_>, plugins: &AiPlugins) -> FightOutput {
-    run_fight_with(setup, Some(plugins), None)
+    run_fight_with(setup, Some(plugins), None, &[]).0
 }
 
 /// [`run_fight`] (or [`run_fight_with_plugins`] with `plugins`) where the starting entities
@@ -689,14 +717,29 @@ pub fn run_fight_with_natives(
     plugins: Option<&AiPlugins>,
     natives: &mut dyn NativeAis,
 ) -> FightOutput {
-    run_fight_with(setup, plugins, Some(natives))
+    run_fight_with(setup, plugins, Some(natives), &[]).0
+}
+
+/// [`run_fight`] (with `plugins` and `natives` as [`run_fight_with_plugins`] and
+/// [`run_fight_with_natives`] take them) profiling the operations of the AIs of the starting
+/// entities `profiled` (fids): they run in the interpreter, each run of their AI object
+/// attributed to its functions and lines ([`AiProfile`], one per profiled entity with an AI,
+/// in `profiled` order). The fight is the same as without profiling.
+pub fn run_fight_profiled(
+    setup: &FightSetup<'_>,
+    plugins: Option<&AiPlugins>,
+    natives: Option<&mut dyn NativeAis>,
+    profiled: &[usize],
+) -> (FightOutput, Vec<AiProfile>) {
+    run_fight_with(setup, plugins, natives, profiled)
 }
 
 fn run_fight_with(
     setup: &FightSetup<'_>,
     plugins: Option<&AiPlugins>,
     natives: Option<&mut dyn NativeAis>,
-) -> FightOutput {
+    profiled: &[usize],
+) -> (FightOutput, Vec<AiProfile>) {
     let mut fight = Fight::setup(&setup.spec);
     fight.max_turns = setup.max_turns;
     fight.map.compute_components();
@@ -714,6 +757,7 @@ fn run_fight_with(
         turn_ops: Vec::new(),
         running: Vec::new(),
         notifications: BTreeMap::new(),
+        profiles: Vec::new(),
     };
 
     st.logs.farmers = setup.entities.iter().map(|e| e.ai_owner).collect();
@@ -778,6 +822,16 @@ fn run_fight_with(
                 Some(vec![message.clone()]),
             );
         }
+        let mut ai = ai;
+        if profiled.contains(&i)
+            && let Some(ai) = &mut ai
+        {
+            ai.set_profiling(true);
+            if st.profiles.len() <= i {
+                st.profiles.resize_with(i + 1, || None);
+            }
+            st.profiles[i] = Some(AiProfile::new(i));
+        }
         st.slots.push(Some(Slot {
             valid: ai.is_some(),
             ai,
@@ -822,7 +876,12 @@ fn run_fight_with(
             );
         }
     }
-    FightOutput {
+    let mut profiles = std::mem::take(&mut st.profiles);
+    let profiles = profiled
+        .iter()
+        .filter_map(|&i| profiles.get_mut(i).and_then(Option::take))
+        .collect();
+    let output = FightOutput {
         duration: fight.last_turn_logged.max(1),
         actions: fight.log,
         ai_logs: st.logs.by_entity,
@@ -830,5 +889,6 @@ fn run_fight_with(
         registers,
         winner,
         entities: fight.entities,
-    }
+    };
+    (output, profiles)
 }
