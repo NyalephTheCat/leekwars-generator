@@ -7,7 +7,8 @@
 //!
 //! - [`Batch::run`]: plays [`Scenario`]s and answers a compact [`FightSummary`] per fight
 //!   (winner, turns, per-entity operations and errors, wall time), in input order;
-//! - [`Batch::map`]: the same pool, any job;
+//! - [`Batch::map`]: the same pool, any job ([`run_one_profiled`]: a fight with the operations
+//!   of some entities' AIs profiled);
 //! - [`Batch::compile_plugins`]: AIs compiled ahead of time into native plugins, in parallel;
 //! - [`Control`]: a progress callback and a [`Cancel`] token.
 //!
@@ -47,7 +48,7 @@ use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::time::{Duration, Instant};
 
 use leekwars_engine::catalog::Catalog;
-use leekwars_ls::{AiPlugins, AiSource, FightOutput, kinds};
+use leekwars_ls::{AiPlugins, AiProfile, AiSource, FightOutput, kinds};
 use leekwars_scenario::Scenario;
 use rayon::prelude::*;
 
@@ -316,6 +317,38 @@ pub fn run_one(scenario: &Scenario, catalog: &Catalog, mode: &AiMode) -> Outcome
             Outcome::Done(summary)
         }
         Err(panic) => Outcome::Failed(format!("fight panicked: {}", panic_message(&*panic))),
+    }
+}
+
+/// [`run_one`] profiling the operations of the AIs of the starting entities `profiled`
+/// (fids): they run in the interpreter whatever the mode, with the same results. The profiles
+/// come with the summary (none when the fight failed).
+pub fn run_one_profiled(
+    scenario: &Scenario,
+    catalog: &Catalog,
+    mode: &AiMode,
+    profiled: &[usize],
+) -> (Outcome, Vec<AiProfile>) {
+    let start = Instant::now();
+    let jit = matches!(mode, AiMode::Jit);
+    let prepared = match scenario.prepare(catalog, jit) {
+        Ok(p) => p,
+        Err(e) => return (Outcome::Failed(e.to_string()), Vec::new()),
+    };
+    let played = catch_unwind(AssertUnwindSafe(|| match mode {
+        AiMode::Plugins(plugins) => prepared.play_profiled(Some(plugins), profiled),
+        AiMode::Interpreter | AiMode::Jit => prepared.play_profiled(None, profiled),
+    }));
+    match played {
+        Ok((out, profiles)) => {
+            let mut summary = FightSummary::from_output(scenario, &out);
+            summary.elapsed = start.elapsed();
+            (Outcome::Done(summary), profiles)
+        }
+        Err(panic) => (
+            Outcome::Failed(format!("fight panicked: {}", panic_message(&*panic))),
+            Vec::new(),
+        ),
     }
 }
 
