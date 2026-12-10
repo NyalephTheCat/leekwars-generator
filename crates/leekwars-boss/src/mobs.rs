@@ -582,12 +582,29 @@ impl MobAis {
         // The TP the turn's attack needs (records: buffs and heals only take what the attack
         // leaves, e.g. a knight that can reach an enemy swings its sword twice, 12 of its 14
         // TP, and skips the 3-TP protein).
-        let reserve = attack_reserve_with(fight, me, &items, jumper);
+        let plan = jump_plan(fight, me, &items).map(|(c, cost)| {
+            let left = fight.entity(me).tp() - cost;
+            let after =
+                best_attack_at(fight, me, &items, c, left, fight.entity(me).mp()).map_or(0, |b| {
+                    b.1.cost.max(1)
+                        * (left / b.1.cost.max(1)).min(if b.1.max_uses > 0 {
+                            b.1.max_uses
+                        } else {
+                            i32::MAX
+                        })
+                });
+            cost + after
+        });
+        let reserve = plan.unwrap_or_else(|| attack_reserve_with(fight, me, &items, jumper));
         // Heals: the hurt ally (or itself) with the lowest life share it can reach this turn.
         for a in items.iter().filter(|a| role(a) == Role::Heal) {
             self.heal_ally(fight, me, a);
         }
-        let reserve = reserve.min(attack_reserve_with(fight, me, &items, jumper));
+        let reserve = if plan.is_some() {
+            reserve
+        } else {
+            reserve.min(attack_reserve_with(fight, me, &items, jumper))
+        };
         // Buffs not active yet, within the TP the attack leaves.
         for a in items.iter().filter(|a| role(a) == Role::Buff) {
             if has_effect_of(fight, me, a.item) || fight.entity(me).tp() - a.cost < reserve {
@@ -605,6 +622,9 @@ impl MobAis {
         };
         if distance > aggro {
             return;
+        }
+        if let Some((c, _)) = jump_plan(fight, me, &items) {
+            fight.use_chip(me, chips::JUMP, c, &mut Quiet);
         }
         let mut attacked = self.attack_loop(fight, me, &items);
         if !attacked {
@@ -973,8 +993,19 @@ fn best_attack(
     items: &[Attack],
 ) -> Option<(Attack, CellId, CellId)> {
     let e = fight.entity(me);
-    let here = e.cell?;
-    let (tp, mp) = (e.tp(), e.mp());
+    best_attack_at(fight, me, items, e.cell?, e.tp(), e.mp()).map(|(_, a, f, t)| (a, f, t))
+}
+
+/// [`best_attack`] from `here` with `tp` and `mp` left, with its score.
+fn best_attack_at(
+    fight: &Fight<'_>,
+    me: EntityId,
+    items: &[Attack],
+    here: CellId,
+    tp: i32,
+    mp: i32,
+) -> Option<(f64, Attack, CellId, CellId)> {
+    let e = fight.entity(me);
     let team = e.team;
     let reach = Reach::new(fight, here, mp);
     let cells: Vec<(CellId, i32)> = reach.cells().collect();
@@ -1081,7 +1112,37 @@ fn best_attack(
             }
         }
     }
-    best.map(|(_, a, f, t)| (a, f, t))
+    best
+}
+
+/// A jump that makes a better attack reachable: the landing cell and the jump's cost, when the
+/// best attack after it beats the best one from here by a clear margin (records: the Fennel
+/// King jumps on 23 % of its turns, then walks to an enemy and swings Excalibur).
+fn jump_plan(fight: &Fight<'_>, me: EntityId, items: &[Attack]) -> Option<(CellId, i32)> {
+    let e = fight.entity(me);
+    let here = e.cell?;
+    let (tp, mp) = (e.tp(), e.mp());
+    let jump = items.iter().find(|a| a.item == chips::JUMP)?;
+    if tp < jump.cost || e.cooldown(jump.item).is_some() {
+        return None;
+    }
+    let now = best_attack_at(fight, me, items, here, tp, mp).map_or(0.0, |b| b.0.max(0.0));
+    let g = geometry_of(jump);
+    let grid = fight.map.grid();
+    let mut best: Option<(f64, CellId)> = None;
+    for c in grid.cells() {
+        if c == here || !fight.map.is_available(c) || !geometry::can_target(&fight.map, &g, here, c)
+        {
+            continue;
+        }
+        if let Some((score, ..)) = best_attack_at(fight, me, items, c, tp - jump.cost, mp)
+            && score > now + 150.0
+            && best.is_none_or(|b| score > b.0)
+        {
+            best = Some((score, c));
+        }
+    }
+    best.map(|(_, c)| (c, jump.cost))
 }
 
 impl NativeAis for MobAis {
