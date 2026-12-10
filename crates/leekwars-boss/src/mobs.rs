@@ -100,14 +100,21 @@ fn role(attack: &Attack) -> Role {
 
 /// Mean value of a damage or poison item on a target, for choosing between attacks.
 fn expected_damage(fight: &Fight<'_>, me: EntityId, attack: &Attack) -> f64 {
+    let (direct, other) = expected_parts(fight, me, attack);
+    direct + other
+}
+
+/// [`expected_damage`] split: direct damage (which shields reduce) and the rest.
+fn expected_parts(fight: &Fight<'_>, me: EntityId, attack: &Attack) -> (f64, f64) {
     let e = fight.entity(me);
     let strength = f64::from(e.stat(FightStat::Strength).max(0));
     let magic = f64::from(e.stat(FightStat::Magic).max(0));
+    let mut direct = 0.0;
     let mut total = 0.0;
     for x in &attack.effects {
         let mean = x.value1 + x.value2 / 2.0;
         match x.kind {
-            EffectType::Damage => total += mean * (1.0 + strength / 100.0),
+            EffectType::Damage => direct += mean * (1.0 + strength / 100.0),
             EffectType::Poison => {
                 total += mean * (1.0 + magic / 100.0) * f64::from(x.turns.max(1)) * 0.7;
             }
@@ -115,7 +122,7 @@ fn expected_damage(fight: &Fight<'_>, me: EntityId, attack: &Attack) -> f64 {
             _ => total += 10.0,
         }
     }
-    total
+    (direct, total)
 }
 
 /// Breadth-first reach over free cells from `from` (the mover's own cell is its start).
@@ -572,15 +579,20 @@ impl MobAis {
         if items.iter().any(|a| a.item == chips::ANTIDOTE) && poisoned(fight, me) {
             self.cast_self(fight, me, chips::ANTIDOTE);
         }
+        let jumper = spec.is_some_and(|s| {
+            items
+                .iter()
+                .any(|a| role(a) == Role::Move && s.rate(a.item) >= 0.28)
+        });
         // The TP the turn's attack needs (records: buffs and heals only take what the attack
         // leaves, e.g. a knight that can reach an enemy swings its sword twice, 12 of its 14
         // TP, and skips the 3-TP protein).
-        let reserve = attack_reserve(fight, me, &items);
+        let reserve = attack_reserve_with(fight, me, &items, jumper);
         // Heals: the hurt ally (or itself) with the lowest life share it can reach this turn.
         for a in items.iter().filter(|a| role(a) == Role::Heal) {
             self.heal_ally(fight, me, a);
         }
-        let reserve = reserve.min(attack_reserve(fight, me, &items));
+        let reserve = reserve.min(attack_reserve_with(fight, me, &items, jumper));
         // Buffs not active yet, within the TP the attack leaves.
         for a in items.iter().filter(|a| role(a) == Role::Buff) {
             if has_effect_of(fight, me, a.item) || fight.entity(me).tp() - a.cost < reserve {
@@ -601,7 +613,7 @@ impl MobAis {
         }
         let mut attacked = self.attack_loop(fight, me, &items);
         if !attacked {
-            self.approach(fight, me, target, &items);
+            self.approach(fight, me, target, &items, jumper);
             attacked = self.attack_loop(fight, me, &items);
         }
         // Liberation on a buffed enemy within reach.
@@ -742,13 +754,18 @@ impl MobAis {
         me: EntityId,
         target: EntityId,
         items: &[Attack],
+        jumper: bool,
     ) {
         let (Some(here), Some(goal)) = (fight.entity(me).cell, fight.entity(target).cell) else {
             return;
         };
         let grid = fight.map.grid();
         let mp = fight.entity(me).mp();
-        if grid.distance(here, goal) as i32 > mp + 3 {
+        // A jump or teleport when far, or when no attack can be made from a walk (records: the
+        // pumpkin jumps toward its target on most turns).
+        if grid.distance(here, goal) as i32 > mp + 3
+            || (jumper && best_attack(fight, me, items).is_none())
+        {
             for a in items.iter().filter(|a| role(a) == Role::Move) {
                 if fight.entity(me).tp() < a.cost || fight.entity(me).cooldown(a.item).is_some() {
                     continue;
@@ -908,10 +925,45 @@ fn nearest_enemy(fight: &Fight<'_>, me: EntityId) -> Option<(EntityId, u32)> {
 /// TP to keep for this turn's attack: the best attack's cost times the uses its TP allows
 /// (per-turn use limit included), 0 when no enemy can be hit this turn.
 fn attack_reserve(fight: &Fight<'_>, me: EntityId, items: &[Attack]) -> i32 {
-    let Some((a, _, _)) = best_attack(fight, me, items) else {
-        return 0;
-    };
+    attack_reserve_with(fight, me, items, false)
+}
+
+/// [`attack_reserve`]; `jumper`: a mob that jumps to attack (its jump or teleport on 28 % or
+/// more of its turns: the pumpkin, turbans, offspring).
+fn attack_reserve_with(fight: &Fight<'_>, me: EntityId, items: &[Attack], jumper: bool) -> i32 {
     let tp = fight.entity(me).tp();
+    let Some((a, _, _)) = best_attack(fight, me, items) else {
+        if !jumper {
+            return 0;
+        }
+        // Out of reach but with a jump or teleport ready: keep the TP for it and the attack
+        // after it (records: the pumpkin jumps, then casts lightning three times).
+        let ready = |a: &&Attack| fight.entity(me).cooldown(a.item).is_none() && a.cost <= tp;
+        let Some(mv) = items.iter().filter(|a| role(a) == Role::Move).find(ready) else {
+            return 0;
+        };
+        let left = tp - mv.cost;
+        let best = items
+            .iter()
+            .filter(|a| {
+                role(a) == Role::Attack
+                    && a.cost <= left
+                    && fight.entity(me).cooldown(a.item).is_none()
+            })
+            .map(|a| {
+                let mut uses = left / a.cost.max(1);
+                if a.max_uses > 0 {
+                    uses = uses.min(a.max_uses);
+                }
+                if a.cooldown > 0 {
+                    uses = uses.min(1);
+                }
+                uses * a.cost.max(1)
+            })
+            .max()
+            .unwrap_or(0);
+        return if best > 0 { mv.cost + best } else { 0 };
+    };
     let cost = a.cost.max(1);
     let mut uses = tp / cost;
     if a.max_uses > 0 {
@@ -935,11 +987,21 @@ fn best_attack(
     let team = e.team;
     let reach = Reach::new(fight, here, mp);
     let cells: Vec<(CellId, i32)> = reach.cells().collect();
-    let enemies: Vec<(CellId, i32)> = fight
+    // Enemies with their shields: mobs hit where the damage gets through (records: Fennel
+    // knights' flames land on unshielded leeks, absolute shield 0 at the median hit, while
+    // three leeks in four carry one).
+    let enemies: Vec<(CellId, i32, f64, f64)> = fight
         .entities
         .iter()
         .filter(|x| x.team != team && x.is_alive() && !x.has_state(EntityState::Invincible))
-        .filter_map(|x| Some((x.cell?, x.life)))
+        .filter_map(|x| {
+            Some((
+                x.cell?,
+                x.life,
+                f64::from(x.stat(FightStat::AbsoluteShield).max(0)),
+                f64::from(x.stat(FightStat::RelativeShield).clamp(0, 100)),
+            ))
+        })
         .collect();
     // The side's crystals while its Graal lives: no mob hits them then (records).
     let graal_lives = fight
@@ -967,7 +1029,7 @@ fn best_attack(
             continue;
         }
         let g = geometry_of(a);
-        let value = expected_damage(fight, me, a);
+        let (direct, other) = expected_parts(fight, me, a);
         // Area attacks may aim at a cell next to the enemy (records: a warrior's rockfall,
         // range 5–7, hits enemies at 1–4 cells through an empty cell).
         let radius = match g.area {
@@ -976,15 +1038,21 @@ fn best_attack(
             leekwars_data::Area::Circle3 | leekwars_data::Area::Plus3 => 3,
             _ => 0,
         };
-        let mut aims: Vec<(CellId, CellId, i32)> = Vec::new();
-        for &(victim, life) in &enemies {
+        let mut aims: Vec<(CellId, CellId, i32, f64)> = Vec::new();
+        for &(victim, life, abs, rel) in &enemies {
+            let through = if direct > 0.0 {
+                (direct * (1.0 - rel / 100.0) - abs).max(0.0)
+            } else {
+                0.0
+            };
+            let value = through + other;
             for c in fight.map.grid().cells() {
                 if fight.map.grid().distance(c, victim) <= radius {
-                    aims.push((c, victim, life));
+                    aims.push((c, victim, life, value));
                 }
             }
         }
-        for &(target, victim, life) in &aims {
+        for &(target, victim, life, value) in &aims {
             for &(from, d) in &cells {
                 if fight.map.grid().distance(from, target) > u32::from(a.max_range) {
                     continue;
