@@ -45,9 +45,10 @@ which the site forms over its websocket (out of reach of the HTTP API). The figh
   549, 540.
 - **Mobs' cells**: fixed per mob, except the **crystals**, which start on cells that vary
   between records with no relation to the fight's seed: the server draws them before the fight.
-  Fennel King's start inside the castle, within 18 cells of the Graal (cells 9–415 over 285
-  crystal starts); Fennel & Pumpkin's anywhere on the map (distance 2–29). Our engine draws
-  them from the seed with the same bounds.
+  Fennel King's start inside the castle: 216 distinct cells over 2,481 starts of the won and
+  lost records (`crystal_cells` in `bosses.json`; a cell such as 17, just outside the wall, is
+  never used); Fennel & Pumpkin's anywhere on the map (distance 2–29). Our engine draws them
+  from the seed among those cells.
 - **Sleeping mobs**: on the pumpkin side some mobs start dead (no cell, `life` shown 0); they
   enter through awakenings (§6).
 - **Characteristics**: the same in every record (`bosses.json`). Records do **not** list the

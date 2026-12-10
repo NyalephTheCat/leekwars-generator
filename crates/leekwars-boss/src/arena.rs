@@ -210,6 +210,10 @@ pub struct Arena {
     pub player_cells: Vec<i32>,
     /// The mob team, in fight-id order (after the players).
     pub mobs: Vec<MobSpec>,
+    /// The cells the records' crystals started on (Fennel King: inside the castle); empty:
+    /// any free cell.
+    #[serde(default)]
+    pub crystal_cells: Vec<i32>,
 }
 
 fn arenas() -> &'static [Arena] {
@@ -271,8 +275,9 @@ impl Arena {
             .filter_map(|&c| grid.cell(c))
             .collect();
         let mut rng = FightRng::new(seed ^ 0x5eed_b055);
-        // Fennel King: the records' crystals start inside the castle, within 18 cells of the
-        // Graal (cells 9–415); Fennel & Pumpkin's anywhere.
+        // Fennel King: the records' crystals start inside the castle (`crystal_cells`, the 216
+        // cells seen over 2,481 starts), within 18 cells of the Graal; Fennel & Pumpkin's
+        // anywhere.
         let graal = self
             .mobs
             .iter()
@@ -309,6 +314,8 @@ impl Arena {
                         if let Some(c) = c
                             && map.is_available(c)
                             && !taken.contains(&c)
+                            && (self.crystal_cells.is_empty()
+                                || self.crystal_cells.contains(&i32::from(c.0)))
                             && (!castle
                                 || (c.0 <= 415 && graal.is_some_and(|g| grid.distance(c, g) <= 18)))
                         {
