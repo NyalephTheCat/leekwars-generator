@@ -107,13 +107,52 @@ The changes keep the results bit for bit: leekscript-rs conformance (v1 2,344/2,
 corpus replay (2,696/2,696) and the Java oracle comparison of 100 verdant and 100 private-AI
 scenarios in the three modes (100 % exact: actions, operations, logs).
 
+### Native compiled code (2026-12-10, `perf2` branches)
+
+The JIT and plugin bodies now work on the runtime's values in place instead of calling a
+helper per node: `Value` has a fixed layout (`repr(C, u8)`), and where `Rc`s, instances,
+arrays, vectors and class statics keep their data is measured once per process and checked
+(no layout: helpers only). Plugins bake the offsets in; they are part of the helper
+fingerprint (plugin ABI 2).
+
+Same sets, scenarios and machine as above, but sprout is the deployed `d9df2c5` (fewer
+operations than 77b6d2e) and the machine was much busier (load 15–21, a lab match on 10
+threads): before = leekscript-rs `main` 4ea8f29, after = `perf2` (25487fc); two interleaved
+rounds, best kept. Wall time is noisy at that load; user cycles (`perf stat -e cycles:u`,
+best round) and instructions are the steadier measure.
+
+| AI | Mode | Before | After | Time | Cycles | Instructions |
+|---|---|---|---|---|---|---|
+| verdant | JIT | 28.7 s (0.279) | 14.8 s (0.541) | 1.94× | **1.48×** | −34 % |
+| verdant | plugin | 25.6 s (0.313) | 12.3 s (0.651) | 2.08× | **1.72×** | −38 % |
+| sprout | JIT | 52.7 s (0.152) | 38.9 s (0.206) | 1.36× | **1.29×** | −28 % |
+| sprout | plugin | 60.1 s (0.133) | 35.5 s (0.226) | 1.69× | **1.36×** | −31 % |
+
+(JIT mode includes compiling the AI with Cranelift for every fight, 3–5 % of its profile;
+plugins do not.)
+
+| Change (leekscript-rs `perf2`) | Why |
+|---|---|
+| Instance field reads (`o.name`, `this` fields) through a per-site cache of class and reading class, array element reads with an integer key in range, global, static field and `this` reads: in place | `h_member` and `h_index_of` were the top two symbols of the profiles (25 % of verdant's) |
+| Temporaries in place: scalars stored, values moved, copied and dropped (strong counts in place, the last reference still dropped by a helper), parameters moved into temporaries by the backend and read in place, helper results read from their temporary | a helper call per value boxed, moved or dropped and per parameter; every result reported its tag through a mispredicted jump |
+| Calls by name (library, host, user functions, methods of `this` and of instances) take their arguments from the temporaries, no argument buffer | the call path moved every argument twice |
+| Method lookups cached by class, name and count (interpreter, all modes) | every method call searched the class chain comparing names |
+| Statement positions recorded in place; arrays walked in place by `for … in`; typed array checks without copying the array | a call before every helper; a helper per element |
+
+Exactness, after these changes: conformance (v1 2,344/2,345, v2–v5 100 %, identical detail
+table), the JIT and plugin differential and fuzz tests, the private corpus replay
+(2,696/2,696) and the Java oracle comparison of 100 verdant and 100 private-AI scenarios in
+the three modes (100 % exact: actions, operations, logs).
+
 ## Next
 
 - A sampling profile of the engine benchmark to find the last percent on one core (`perf`
   now works for user code: `perf record -e cycles:u`, callers through branch stacks `-b`).
 - Fast-profile shortcuts proper (decision G-007): rules computed differently but proven
   statistically equivalent; none needed so far.
-- LeekScript fights: the JIT's cost is now the helper protocol itself (a call per member or
-  element read, per call and per value boxed, each reporting the result's tag back). The next
-  steps are native code for those nodes (instance field reads through the inline cache, array
-  reads, direct calls between compiled bodies), which needs the value layout in generated code.
+- LeekScript fights: the call protocol is now the largest cost (a fifth to a third of the JIT
+  profiles: frame and body set-up, parameter binding and conversions, the helper and the
+  interpreter's `invoke` around every compiled-to-compiled call), then host calls. Next steps:
+  a lighter frame for compiled callees (their locals live in registers and temporaries),
+  field and element writes and `push` in place, and the common library functions (`count`,
+  `abs`, `min`/`max`) inline.
