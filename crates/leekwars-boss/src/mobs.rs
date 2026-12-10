@@ -490,11 +490,27 @@ impl MobAis {
                 }
             }
         }
-        // Speak the next number of the block (a new block draws its cell among free cells).
+        // Speak the next number of the block. A new block draws its cell: one time in six the
+        // cell of a living player-side entity (18 % of the records' blocks start on one, against
+        // 2 % for a uniform draw), else a free cell (§6).
         if self.cipher.block.is_none() {
             let grid = Grid::standard();
             let mut cell = 0;
+            let team = fight.entity(me).team;
+            let held: Vec<u32> = fight
+                .entities
+                .iter()
+                .filter(|e| e.team != team && e.is_alive())
+                .filter_map(|e| e.cell)
+                .map(|c| c.0 as u32)
+                .collect();
+            if !held.is_empty() && self.rng.int(0, 5) == 0 {
+                cell = held[self.rng.int(0, held.len() as i32 - 1) as usize];
+            }
             for _ in 0..1000 {
+                if cell != 0 {
+                    break;
+                }
                 let c = self.rng.int(100, 612) as u32;
                 if grid
                     .cell(c as i32)

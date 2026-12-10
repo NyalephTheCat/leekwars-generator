@@ -119,6 +119,12 @@ left out). Mobs speak one number on almost every turn (90–97 %).
 - **Blocks**: every 3 numbers spoken form a block encoding a cell C (0–612): concatenated in one
   of the 6 orders, the three numbers give C × p × q with p and q primes > 612; C is the largest
   cell that fits (575 of 595 blocks of the records decode; `cipher::decode_cell`).
+- **The block's cell** is not drawn uniformly: at the first number of a block, 371 of 2,143
+  decoded cells of the records were the cell of a player-side entity (17 %; a uniform draw
+  over the free cells gives about 2 %), and the others are a little closer to the players than
+  uniform (25 % farther than 5 cells from every player entity, against 39 %). Our model draws
+  the cell of a random living player-side entity one time in six, else a free cell; the
+  server's rule is unknown.
 - **Check**: the first pumpkin-side mob to play after a block is complete, if a mob of its side
   is dead, checks the cell. Free: it says "ⱂⱃⰻⰲⰵⱅ ⰱⱃⰰⱅ!" and awakens a dead ally on C (415).
   Taken: it says "ⰽⱁⱂⰻⰾⰵ!!" and casts **Exasperation** (425) on itself: all its effects and
@@ -128,6 +134,12 @@ left out). Mobs speak one number on almost every turn (90–97 %).
 - **Consequence for players**: listen to the numbers, decode the block, and have an entity on C
   before the next pumpkin-side turn: the checker exasperates itself and becomes vulnerable;
   every free check brings a sleeping mob back, invincible.
+- **What winners do** (the 124 Evil Pumpkin and 21 Fennel & Pumpkin records harvested, all
+  won): a median of 11 exasperations and 0 awakenings per Evil Pumpkin fight, about 12 turns.
+  Of 2,092 checks followed with positions, 1,363 found the decoded cell held: 728 by a summon
+  of the players, 612 by a leek, 23 by a mob; 217 found it free and awakened; in the other 512
+  our position tracking (moves and deaths only) disagrees with the outcome. Blocking the cipher, mostly with summons, is how these
+  fights are won.
 
 ## 7. The fighters (every other mob)
 
