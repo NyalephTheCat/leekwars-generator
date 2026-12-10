@@ -2,7 +2,14 @@
 //!
 //! ```text
 //! boss-check <game data snapshot dir> <records.jsonl> [--min-id N] [--jsonl out.jsonl]
+//!            [--features out.jsonl] [--kits observed]
 //! ```
+//!
+//! `--features` writes, for every mob turn counted, the board as the mob saw it (its life, TP,
+//! MP, effects, cooldowns; every other entity's distance by Manhattan and by walk, life,
+//! effects) and what the real mob did, action by action, for fitting the mob models.
+//! `--kits observed` gives every mob the chips its record shows it using (the server draws
+//! each mob's chips per fight), to measure the behaviour apart from the kit.
 //!
 //! Every boss record is replayed; before each mob turn the board is copied, our mob AI plays
 //! the turn on the copy, and what it did is compared with what the real mob did (the replay
@@ -14,9 +21,10 @@ use std::io::{BufRead, Write};
 use std::path::PathBuf;
 
 use leekwars_boss::{Boss, MobAis};
-use leekwars_data::EntityType;
+use leekwars_data::{EntityState, EntityType};
 use leekwars_engine::catalog::Catalog;
 use leekwars_engine::fight::Fight;
+use leekwars_engine::grid::CellId;
 use leekwars_engine::map::EntityId;
 use leekwars_fightlog::{Action, FightRecord};
 use leekwars_replay::{Observer, replay_observed};
@@ -103,9 +111,127 @@ struct Stats {
 
 struct Check<'a> {
     boss: Boss,
-    lines: Vec<(usize, String, Turn, Turn, i32)>,
-    pending: Option<(usize, Turn, i32)>,
+    /// Each mob's chips as the record shows them used (`--kits observed`), by fight id.
+    observed: Option<BTreeMap<i32, Vec<i32>>>,
+    lines: Vec<(usize, String, Turn, Turn, i32, Value)>,
+    pending: Option<(usize, Turn, i32, Value)>,
     _catalog: &'a Catalog,
+}
+
+/// Walking distance (free cells, the goal may be taken) from `from` to `to`, up to 60.
+fn walk(fight: &Fight<'_>, from: CellId, to: CellId) -> Option<u32> {
+    let grid = fight.map.grid();
+    let mut dist = vec![u32::MAX; grid.len()];
+    let mut queue = std::collections::VecDeque::new();
+    dist[usize::from(from.0)] = 0;
+    queue.push_back(from);
+    while let Some(c) = queue.pop_front() {
+        let d = dist[usize::from(c.0)];
+        if c == to {
+            return Some(d);
+        }
+        if d >= 60 {
+            continue;
+        }
+        for n in grid.search_neighbours(c).iter().flatten() {
+            let i = usize::from(n.0);
+            if dist[i] != u32::MAX || (*n != to && !fight.map.is_available(*n)) {
+                continue;
+            }
+            dist[i] = d + 1;
+            queue.push_back(*n);
+        }
+    }
+    None
+}
+
+fn effects_of(fight: &Fight<'_>, who: EntityId) -> Vec<Value> {
+    fight
+        .entity(who)
+        .effects
+        .iter()
+        .map(|&k| {
+            let x = fight.effect(k);
+            json!({
+                "kind": format!("{:?}", x.kind), "turns": x.turns, "v": x.v1,
+                "item": x.item.map(|i| i.id), "weapon": x.item.is_some_and(|i| i.weapon),
+                "by": i32::from(x.caster.0),
+            })
+        })
+        .collect()
+}
+
+/// The board as `me` sees it at the start of its turn.
+fn features(fight: &Fight<'_>, me: EntityId, chips: &[i32]) -> Value {
+    let e = fight.entity(me);
+    let here = e.cell;
+    let grid = fight.map.grid();
+    let others: Vec<Value> = fight
+        .entities
+        .iter()
+        .filter(|x| x.id != me && x.is_alive())
+        .filter_map(|x| {
+            let c = x.cell?;
+            Some(json!({
+                "id": i32::from(x.id.0), "name": x.name, "ally": x.team == e.team,
+                "summon": x.summon, "kind": format!("{:?}", x.kind), "cell": c.0,
+                "dist": here.map(|h| grid.distance(h, c)),
+                "walk": here.and_then(|h| walk(fight, h, c)),
+                "life": x.life, "max_life": x.max_life,
+                "invincible": x.has_state(EntityState::Invincible),
+                "effects": effects_of(fight, x.id),
+            }))
+        })
+        .collect();
+    let cooldowns: Vec<Value> = chips
+        .iter()
+        .map(|&c| {
+            let tpl = fight.catalog.chip(c).map_or(0, |a| a.template);
+            json!({"chip": c, "template": tpl, "cooldown": e.cooldown(c)})
+        })
+        .collect();
+    json!({
+        "cell": here.map(|c| c.0), "life": e.life, "max_life": e.max_life,
+        "tp": e.tp(), "mp": e.mp(), "weapon": e.weapon,
+        "invincible": e.has_state(EntityState::Invincible),
+        "effects": effects_of(fight, me), "chips": cooldowns, "others": others,
+    })
+}
+
+/// The real turn's actions, with what stood on each target cell when the turn began.
+fn real_actions(actions: &[Action], me: i32, start: &Value) -> Vec<Value> {
+    let at = |cell: i32| -> Value {
+        start["others"]
+            .as_array()
+            .and_then(|o| {
+                o.iter()
+                    .find(|x| x["cell"].as_i64() == Some(i64::from(cell)))
+            })
+            .map_or(
+                Value::Null,
+                |x| json!({"id": x["id"], "ally": x["ally"], "name": x["name"]}),
+            )
+    };
+    let mut out = Vec::new();
+    for a in actions {
+        match a {
+            Action::UseChip { chip, cell, .. } => {
+                out.push(json!({"use": "chip", "template": chip, "cell": cell, "on": at(*cell)}));
+            }
+            Action::UseWeapon { cell, .. } => {
+                out.push(json!({"use": "weapon", "cell": cell, "on": at(*cell)}));
+            }
+            Action::SetWeapon { weapon } => {
+                out.push(json!({"use": "set_weapon", "template": weapon}))
+            }
+            Action::Move { entity, to, path } if *entity == me => {
+                out.push(json!({"use": "move", "to": to, "len": path.len()}));
+            }
+            Action::Say { message } => out.push(json!({"use": "say", "text": message})),
+            _ => {}
+        }
+    }
+    out
 }
 
 impl Observer for Check<'_> {
@@ -128,29 +254,44 @@ impl Observer for Check<'_> {
             .iter_mut()
             .filter(|e| e.kind == EntityType::Mob)
         {
-            if let Some(spec) = arena.mobs.iter().find(|m| m.name == e.name) {
+            if let Some(kit) = self
+                .observed
+                .as_ref()
+                .and_then(|o| o.get(&i32::from(e.id.0)))
+            {
+                e.chips = kit.clone();
+            } else if let Some(spec) = arena.mobs.iter().find(|m| m.name == e.name) {
                 e.chips = spec.chips.clone();
             }
         }
         let copy_start = copy.log.len();
+        let chips = copy.entity(entity).chips.clone();
+        let seen = features(&copy, entity, &chips);
         let mut mobs = MobAis::new(self.boss, &[], 0);
         mobs.sync_from_log(fight);
         mobs.play(&mut copy, entity);
         let ours = summarise(&copy.log[copy_start..], i32::from(entity.0), &copy);
-        self.pending = Some((start, ours, fight.order.turn()));
+        self.pending = Some((start, ours, fight.order.turn(), seen));
     }
 
     fn after_turn(&mut self, fight: &Fight<'_>, entity: EntityId) {
-        let Some((start, ours, turn)) = self.pending.take() else {
+        let Some((start, ours, turn, mut seen)) = self.pending.take() else {
             return;
         };
         let real = summarise(&fight.log[start..], i32::from(entity.0), fight);
+        seen["actions"] = json!(real_actions(
+            &fight.log[start..],
+            i32::from(entity.0),
+            &seen
+        ));
+        seen["id"] = json!(entity.0);
         self.lines.push((
             fight.log.len(),
             fight.entity(entity).name.clone(),
             real,
             ours,
             turn,
+            seen,
         ));
     }
 }
@@ -169,6 +310,7 @@ fn main() {
     };
     let min_id: u64 = opt("--min-id").and_then(|s| s.parse().ok()).unwrap_or(0);
     let mut jsonl = opt("--jsonl").map(|p| std::fs::File::create(p).expect("jsonl"));
+    let mut feats = opt("--features").map(|p| std::fs::File::create(p).expect("features"));
     let snapshot = leekwars_data::snapshot::SnapshotDir::open(PathBuf::from(&args[1]))
         .or_else(|_| {
             leekwars_data::snapshot::SnapshotDir::latest(&PathBuf::from(&args[1]))
@@ -196,8 +338,28 @@ fn main() {
             continue;
         };
         fights += 1;
+        let observed = (opt("--kits").as_deref() == Some("observed")).then(|| {
+            let mut kits: BTreeMap<i32, Vec<i32>> = BTreeMap::new();
+            let mut current = -1;
+            for a in &record.data.actions {
+                match a {
+                    Action::EntityTurn { entity } => current = *entity,
+                    Action::UseChip { chip, .. } => {
+                        if let Some(id) = catalog.chip_by_template(*chip) {
+                            let kit = kits.entry(current).or_default();
+                            if !kit.contains(&id) {
+                                kit.push(id);
+                            }
+                        }
+                    }
+                    _ => {}
+                }
+            }
+            kits
+        });
         let mut check = Check {
             boss,
+            observed,
             lines: Vec::new(),
             pending: None,
             _catalog: &catalog,
@@ -210,9 +372,16 @@ fn main() {
             Err(leekwars_replay::Divergence::Action(m)) => m.index,
             Err(_) => 0,
         };
-        for (end, name, real, ours, turn) in &check.lines {
+        for (end, name, real, ours, turn, seen) in &check.lines {
             if *end > limit {
                 continue;
+            }
+            if let Some(f) = feats.as_mut() {
+                let row = json!({
+                    "fight": record.id, "boss": boss.name(), "turn": turn, "mob": name,
+                    "seen": seen, "real": real.items, "ours": ours.items,
+                });
+                writeln!(f, "{row}").expect("write");
             }
             let s = stats
                 .entry((boss.name().to_owned(), name.clone()))
