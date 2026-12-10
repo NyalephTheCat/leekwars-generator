@@ -98,13 +98,8 @@ fn role(attack: &Attack) -> Role {
     }
 }
 
-/// Mean value of a damage or poison item on a target, for choosing between attacks.
-fn expected_damage(fight: &Fight<'_>, me: EntityId, attack: &Attack) -> f64 {
-    let (direct, other) = expected_parts(fight, me, attack);
-    direct + other
-}
-
-/// [`expected_damage`] split: direct damage (which shields reduce) and the rest.
+/// Mean value of a damage or poison item on a target, for choosing between attacks: direct
+/// damage (which shields reduce) and the rest.
 fn expected_parts(fight: &Fight<'_>, me: EntityId, attack: &Attack) -> (f64, f64) {
     let e = fight.entity(me);
     let strength = f64::from(e.stat(FightStat::Strength).max(0));
@@ -923,13 +918,9 @@ fn nearest_enemy(fight: &Fight<'_>, me: EntityId) -> Option<(EntityId, u32)> {
 }
 
 /// TP to keep for this turn's attack: the best attack's cost times the uses its TP allows
-/// (per-turn use limit included), 0 when no enemy can be hit this turn.
-fn attack_reserve(fight: &Fight<'_>, me: EntityId, items: &[Attack]) -> i32 {
-    attack_reserve_with(fight, me, items, false)
-}
-
-/// [`attack_reserve`]; `jumper`: a mob that jumps to attack (its jump or teleport on 28 % or
-/// more of its turns: the pumpkin, turbans, offspring).
+/// (per-turn use limit included), 0 when no enemy can be hit this turn. `jumper`: a mob that
+/// jumps to attack (its jump or teleport on 28 % or more of its turns: the pumpkin, turbans,
+/// offspring) keeps the TP for a jump and the attack after it.
 fn attack_reserve_with(fight: &Fight<'_>, me: EntityId, items: &[Attack], jumper: bool) -> i32 {
     let tp = fight.entity(me).tp();
     let Some((a, _, _)) = best_attack(fight, me, items) else {
