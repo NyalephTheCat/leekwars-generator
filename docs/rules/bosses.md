@@ -84,7 +84,8 @@ aux portes du château !" then "Activez le Graal ! Montez-leur de quel bois on s
 The Graal and the crystals never move by themselves; the crystals never act (R:*, 100 %
 agreement §8). On each Graal turn after the first:
 
-1. **Its living crystals are all aligned → Kill** (417) on itself: the Graal dies, its
+1. **Its living crystals are all aligned → Kill** (417) on itself, unless a crystal died
+   since its previous turn and is still dead (then Apocalypse, below, comes first): the Graal dies, its
    protection ends with it, every mob becomes vulnerable. Aligned: in engine square coordinates
    with the Graal at (gx, gy), red on (gx, gy+k), green on (gx, gy−k), blue on (gx+k, gy),
    yellow on (gx−k, gy), any k ≥ 1; a beam passes through entities, an obstacle between the
@@ -108,8 +109,9 @@ had died since the Graal's previous turn and was still dead, and the Graal cast 
 all 46; 253 began with crystals that had died and were all resurrected since, and it cast it on
 none** (9,578 turns with no crystal death: none). Consequences:
 
-- **Our Graal** casts it when fewer crystals live than at the start and its kill condition
-  (item 1) does not hold: a crystal killed and resurrected before the Graal's turn is safe.
+- **Our Graal** casts it when fewer crystals live than at its previous turn, before checking
+  its kill condition (item 1): a crystal killed after the others are aligned still brings
+  the apocalypse; one killed and resurrected before the Graal's turn is safe.
 - **Kill + resurrect** is the players' main way to place crystals: resurrection (84, range
   1–2, 18 TP, cooldown 15) works on an enemy entity and puts it on the chosen free cell.
 - **For players**: never end a round with a crystal dead while the Graal is not solved;

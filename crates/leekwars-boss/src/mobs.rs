@@ -442,15 +442,15 @@ impl MobAis {
             .count();
         let lost_crystal = self.crystals_left.is_some_and(|n| living < n);
         self.crystals_left = Some(living);
-        if crystals_aligned(fight, me) {
-            fight.use_chip(me, chips::KILL, cell, &mut Quiet);
-            return;
-        }
-        // A crystal destroyed since its previous turn without the Graal solved: apocalypse,
-        // every enemy dies (seen in 46 lost records, never in won ones; the server casts it
-        // on some such turns only, by a rule we do not know: we cast it on every one).
+        // A crystal destroyed since its previous turn and still dead: apocalypse, every enemy
+        // dies, even when the living crystals are aligned (records: 46 of 46 such Graal turns;
+        // 0 of 253 when the dead crystals were resurrected before it).
         if lost_crystal {
             fight.use_chip(me, chips::APOCALYPSE, cell, &mut Quiet);
+            return;
+        }
+        if crystals_aligned(fight, me) {
+            fight.use_chip(me, chips::KILL, cell, &mut Quiet);
             return;
         }
         let Some(attack) = fight.catalog.chip(chips::FIRE_BALL) else {
