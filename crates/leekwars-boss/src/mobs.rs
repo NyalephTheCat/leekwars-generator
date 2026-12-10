@@ -598,6 +598,11 @@ impl MobAis {
         let reserve = plan.unwrap_or_else(|| attack_reserve_with(fight, me, &items, jumper));
         // Heals: the hurt ally (or itself) with the lowest life share it can reach this turn.
         for a in items.iter().filter(|a| role(a) == Role::Heal) {
+            // A jump to strike planned: the heal only takes what the jump and the attack
+            // leave (records: the Fennel King heals without striking on 30 of 154 turns).
+            if plan.is_some() && fight.entity(me).tp() - a.cost < reserve {
+                continue;
+            }
             self.heal_ally(fight, me, a);
         }
         let reserve = if plan.is_some() {
