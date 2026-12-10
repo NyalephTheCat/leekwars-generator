@@ -100,17 +100,20 @@ agreement §8). On each Graal turn after the first:
 **Apocalypse** (418, E:9247) is announced for crystals "destroyed during the Graal's turn"
 (E:9239). It never appears in the won records, but it does in **46 of the 432 lost Fennel King
 records** (`lost.jsonl`, e.g. R:55324856, R:55320916, R:55335895): the Graal casts it on its
-own turn and every player-side entity dies at once (Kill on each), which ends the fight. In 39
-of the 46, a crystal had died since the Graal's previous turn; but crystals also died before
-Graal turns that brought no apocalypse (about 160 such turns in lost records, 120 in won
-ones), and 71 of the 187 won records lost 1 to 4 crystals before the Graal died. What decides
-it is unknown. Consequences:
+own turn and every player-side entity dies at once (Kill on each), which ends the fight.
+Counting resurrections (players kill a crystal and resurrect it, 5 life of 10, on a cell of
+its beam: 401 crystal resurrections in 2,000 Fennel King records, e.g. R:54060403, all four on
+turn 2) settles the rule: of the Graal turns in those records, **46 began with a crystal that
+had died since the Graal's previous turn and was still dead, and the Graal cast Apocalypse on
+all 46; 253 began with crystals that had died and were all resurrected since, and it cast it on
+none** (9,578 turns with no crystal death: none). Consequences:
 
-- **Our Graal** casts it whenever a crystal died since its previous turn and its kill
-  condition (item 1) does not hold: a dead crystal with the Graal unsolved is a lost fight in
-  the simulation, which makes our win rates conservative.
-- **For players**: never leave a crystal dead while the Graal is not solved; solve it by
-  aligning the four living crystals (116 of the 187 won records lost no crystal before the
+- **Our Graal** casts it when fewer crystals live than at the start and its kill condition
+  (item 1) does not hold: a crystal killed and resurrected before the Graal's turn is safe.
+- **Kill + resurrect** is the players' main way to place crystals: resurrection (84, range
+  1–2, 18 TP, cooldown 15) works on an enemy entity and puts it on the chosen free cell.
+- **For players**: never end a round with a crystal dead while the Graal is not solved;
+  solve it by aligning the four living crystals (116 of the 187 won records lost no crystal before the
   Graal died).
 
 To win, the crystals must die too (E:9239).
