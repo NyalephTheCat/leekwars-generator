@@ -595,7 +595,15 @@ impl MobAis {
                 });
             cost + after
         });
-        let reserve = plan.unwrap_or_else(|| attack_reserve_with(fight, me, &items, jumper));
+        // The pumpkin's mobs keep the TP for every attack that reaches this turn, not only
+        // the best one (records: hubbard 19.3 -> 21.8 %, turban 18.6 -> 20.1 % item-set
+        // agreement; the same rule lowers the Fennel King's, 38.3 -> 34.8 %).
+        let pumpkin_side = matches!(
+            name,
+            "evil_pumpkin" | "hubbard" | "turban" | "warty" | "offspring"
+        );
+        let reserve =
+            plan.unwrap_or_else(|| attack_reserve_with(fight, me, &items, jumper, pumpkin_side));
         // Heals: the hurt ally (or itself) with the lowest life share it can reach this turn.
         for a in items.iter().filter(|a| role(a) == Role::Heal) {
             // A jump to strike planned: the heal only takes what the jump and the attack
@@ -608,7 +616,7 @@ impl MobAis {
         let reserve = if plan.is_some() {
             reserve
         } else {
-            reserve.min(attack_reserve_with(fight, me, &items, jumper))
+            reserve.min(attack_reserve_with(fight, me, &items, jumper, pumpkin_side))
         };
         // Buffs not active yet, within the TP the attack leaves.
         for a in items.iter().filter(|a| role(a) == Role::Buff) {
@@ -990,7 +998,13 @@ fn nearest_enemy(fight: &Fight<'_>, me: EntityId) -> Option<(EntityId, u32)> {
 /// (per-turn use limit included), 0 when no enemy can be hit this turn. `jumper`: a mob that
 /// jumps to attack (its jump or teleport on 28 % or more of its turns: the pumpkin, turbans,
 /// offspring) keeps the TP for a jump and the attack after it.
-fn attack_reserve_with(fight: &Fight<'_>, me: EntityId, items: &[Attack], jumper: bool) -> i32 {
+fn attack_reserve_with(
+    fight: &Fight<'_>,
+    me: EntityId,
+    items: &[Attack],
+    jumper: bool,
+    all_reaching: bool,
+) -> i32 {
     let tp = fight.entity(me).tp();
     let Some((a, _, _)) = best_attack(fight, me, items) else {
         if !jumper {
@@ -1032,7 +1046,39 @@ fn attack_reserve_with(fight: &Fight<'_>, me: EntityId, items: &[Attack], jumper
     if a.cooldown > 0 {
         uses = uses.min(1);
     }
-    uses * cost
+    if !all_reaching {
+        return uses * cost;
+    }
+    // Then the other attacks that reach an enemy this turn, best first, with what is left
+    // (records: the Evil Pumpkin, 22 TP, casts lightning, flash, plasma and thunder in one
+    // turn; adrenaline, ready on 233 of its turns, on 35).
+    let mut left = tp - uses * cost;
+    let mut others: Vec<(f64, &Attack)> = items
+        .iter()
+        .filter(|b| role(b) == Role::Attack && b.item != a.item && b.cost > 0)
+        .filter(|b| fight.entity(me).cooldown(b.item).is_none())
+        .map(|b| {
+            let (direct, other) = expected_parts(fight, me, b);
+            ((direct + other) / f64::from(b.cost), b)
+        })
+        .collect();
+    others.sort_by(|x, y| y.0.total_cmp(&x.0));
+    let mut kept = uses * cost;
+    for (_, b) in others {
+        if b.cost > left || best_attack(fight, me, std::slice::from_ref(b)).is_none() {
+            continue;
+        }
+        let mut n = left / b.cost;
+        if b.max_uses > 0 {
+            n = n.min(b.max_uses);
+        }
+        if b.cooldown > 0 {
+            n = n.min(1);
+        }
+        kept += n * b.cost;
+        left -= n * b.cost;
+    }
+    kept
 }
 
 /// The best attack this mob can make now: item, firing cell (within its MP), target cell.
