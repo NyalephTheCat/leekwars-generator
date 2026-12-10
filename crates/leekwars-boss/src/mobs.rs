@@ -1181,7 +1181,10 @@ fn best_attack_at(
                 if !geometry::can_target(&fight.map, &g, from, target) {
                     continue;
                 }
-                let score = value
+                // Off the victim's cell, an area hit loses 20 % per cell (records, Evil Pumpkin:
+                // turbans' and hubbards' lightning lands on the leek's own cell or next to it).
+                let falloff = geometry::area_factor(g.area, target, victim, fight.map.grid());
+                let score = value * falloff
                     - 4.0 * f64::from(d)
                     - f64::from(life) * 0.001
                     - if target == victim { 0.0 } else { 0.5 };
