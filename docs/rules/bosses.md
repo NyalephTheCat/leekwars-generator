@@ -44,8 +44,10 @@ which the site forms over its websocket (out of reach of the HTTP API). The figh
   Pumpkin 92, 301, 475, 515, 520, 384, 224, 80; Fennel & Pumpkin as Fennel but slots 6–7 on
   549, 540.
 - **Mobs' cells**: fixed per mob, except the **crystals**, which start on cells that vary
-  between records with no relation to the fight's seed: the server draws them before the fight
-  (our engine draws them from the seed, on free cells away from everyone).
+  between records with no relation to the fight's seed: the server draws them before the fight.
+  Fennel King's start inside the castle, within 18 cells of the Graal (cells 9–415 over 285
+  crystal starts); Fennel & Pumpkin's anywhere on the map (distance 2–29). Our engine draws
+  them from the seed with the same bounds.
 - **Sleeping mobs**: on the pumpkin side some mobs start dead (no cell, `life` shown 0); they
   enter through awakenings (§6).
 - **Characteristics**: the same in every record (`bosses.json`). Records do **not** list the
@@ -89,7 +91,12 @@ records):
    (gx−k, gy), any k ≥ 1. A beam passes through entities; an obstacle between the Graal and a
    crystal breaks it (on these maps only the red beam can meet one, E:9239). Verified on all 44
    kills of the records, with no aligned board left without a kill.
-3. Otherwise **fire ball** (413, range 2–6, line of sight) on the nearest enemy in reach.
+3. Otherwise **fire ball** (413, range 2–6, line of sight) on the nearest enemy in reach
+   whose area spares the crystals.
+
+No mob ever damages a crystal in the records (every crystal death is on a leek's turn): our
+mobs skip any attack whose area reaches one of their crystals (this raised the Graal's
+agreement from 92.6 % to 94.8 %).
 
 To win, the crystals must die too, after the Graal (E:9239). Displacement chips do no damage,
 so they move crystals safely: winning Fennel parties use about 4 inversions, 3.9 grapples and
@@ -139,15 +146,15 @@ records, 28,795 mob turns up to the replays' divergences):
 
 | Mob | Turns | Same items | Item Jaccard | Same 1st item | Same targets | Acts/idles alike | Special decisions | Cipher number |
 |---|---|---|---|---|---|---|---|---|
-| Graal (Fennel King) | 484 | 92.6 % | 0.93 | 92.6 % | 90.5 % | 92.6 % | 156/156 | — |
-| Graal (F&P) | 145 | 88.3 % | 0.88 | 88.3 % | 86.2 % | 88.3 % | 41/41 | — |
+| Graal (Fennel King) | 484 | 94.8 % | 0.95 | 94.8 % | 93.8 % | 94.8 % | 156/156 | — |
+| Graal (F&P) | 145 | 91.0 % | 0.91 | 91.0 % | 89.7 % | 91.0 % | 41/41 | — |
 | crystals | 3,925 | 100 % | 1.00 | 100 % | 100 % | 100 % | — | — |
 | nasu_seito | 4,517 | 74.4 % | 0.82 | 81.0 % | 90.3 % | 91.5 % | — | — |
 | nasu_warrior | 5,758 | 50.2 % | 0.64 | 41.6 % | 75.4 % | 82.1 % | — | — |
 | nasu_samurai | 1,479 | 28.5 % | 0.45 | 39.8 % | 50.4 % | 91.5 % | — | — |
 | fennel_knight (FK) | 3,716 | 6.4 % | 0.26 | 20.4 % | 52.7 % | 84.5 % | — | — |
 | evil_pumpkin (EP) | 530 | 1.7 % | 0.29 | 40.9 % | 23.0 % | 97.0 % | 167/270 | 97.2 % |
-| **all** | 28,795 | 43.1 % | 0.58 | 50.9 % | 61.4 % | 89.8 % | 1,171/1,604 | 96.7 % |
+| **all** | 28,795 | 43.2 % | 0.58 | 51.0 % | 61.6 % | 89.8 % | 1,171/1,604 | 96.7 % |
 
 "Same items": the same multiset of items used in the turn; "special": awakenings, checks,
 protections, kill, apocalypse. The boss mechanics (Graal, crystals, protections, cipher checks)

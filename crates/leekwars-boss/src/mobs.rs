@@ -436,12 +436,24 @@ impl MobAis {
             return;
         };
         let g = geometry_of(attack);
+        let crystals: Vec<CellId> = fight
+            .entities
+            .iter()
+            .filter(|x| x.team == team && x.is_alive() && crystal_side(&x.name).is_some())
+            .filter_map(|x| x.cell)
+            .collect();
+        let roster = |id: EntityId| fight.entity(id).team;
         let mut targets: Vec<(u32, CellId)> = fight
             .entities
             .iter()
             .filter(|e| e.team != team && e.is_alive())
             .filter_map(|e| e.cell)
             .filter(|&c| geometry::can_target(&fight.map, &g, cell, c))
+            .filter(|&c| {
+                !geometry::area_cells(&fight.map, &g, cell, c, Some(me), &roster)
+                    .iter()
+                    .any(|x| crystals.contains(x))
+            })
             .map(|c| (fight.map.grid().distance(cell, c), c))
             .collect();
         targets.sort();
@@ -860,6 +872,14 @@ fn best_attack(
         .filter(|x| x.team != team && x.is_alive() && !x.has_state(EntityState::Invincible))
         .filter_map(|x| Some((x.cell?, x.life)))
         .collect();
+    // The side's crystals: no mob ever hits them (the records show no crystal lost to a mob).
+    let crystals: Vec<CellId> = fight
+        .entities
+        .iter()
+        .filter(|x| x.team == team && x.is_alive() && crystal_side(&x.name).is_some())
+        .filter_map(|x| x.cell)
+        .collect();
+    let roster = |id: EntityId| fight.entity(id).team;
     let mut best: Option<(f64, Attack, CellId, CellId)> = None;
     for a in items.iter().filter(|a| role(a) == Role::Attack) {
         let switch = i32::from(
@@ -882,6 +902,16 @@ fn best_attack(
                     continue;
                 }
                 let score = value - 4.0 * f64::from(d) - f64::from(life) * 0.001;
+                if best.as_ref().is_some_and(|b| score <= b.0) {
+                    continue;
+                }
+                if !crystals.is_empty()
+                    && geometry::area_cells(&fight.map, &g, from, target, Some(me), &roster)
+                        .iter()
+                        .any(|c| crystals.contains(c))
+                {
+                    continue;
+                }
                 if best.as_ref().is_none_or(|b| score > b.0) {
                     best = Some((score, a.clone(), from, target));
                 }

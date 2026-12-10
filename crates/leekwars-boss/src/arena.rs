@@ -228,6 +228,15 @@ impl Arena {
             .filter_map(|&c| grid.cell(c))
             .collect();
         let mut rng = FightRng::new(seed ^ 0x5eed_b055);
+        // Fennel King: the records' crystals start inside the castle, within 18 cells of the
+        // Graal (cells 9–415); Fennel & Pumpkin's anywhere.
+        let graal = self
+            .mobs
+            .iter()
+            .find(|m| m.name == "graal")
+            .and_then(|m| m.cell)
+            .and_then(|c| grid.cell(c));
+        let castle = self.boss == i64::from(Boss::FennelKing);
         self.mobs
             .iter()
             .enumerate()
@@ -256,6 +265,8 @@ impl Arena {
                         if let Some(c) = c
                             && map.is_available(c)
                             && !taken.contains(&c)
+                            && (!castle
+                                || (c.0 <= 415 && graal.is_some_and(|g| grid.distance(c, g) <= 18)))
                         {
                             pick = Some(c);
                             break;
