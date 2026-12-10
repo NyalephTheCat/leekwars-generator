@@ -47,7 +47,7 @@ use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::time::{Duration, Instant};
 
 use leekwars_engine::catalog::Catalog;
-use leekwars_ls::{AiPlugins, AiSource, FightOutput, kinds, run_fight, run_fight_with_plugins};
+use leekwars_ls::{AiPlugins, AiSource, FightOutput, kinds};
 use leekwars_scenario::Scenario;
 use rayon::prelude::*;
 
@@ -306,8 +306,8 @@ pub fn run_one(scenario: &Scenario, catalog: &Catalog, mode: &AiMode) -> Outcome
         Err(e) => return Outcome::Failed(e.to_string()),
     };
     let played = catch_unwind(AssertUnwindSafe(|| match mode {
-        AiMode::Plugins(plugins) => run_fight_with_plugins(&prepared.setup, plugins),
-        AiMode::Interpreter | AiMode::Jit => run_fight(&prepared.setup),
+        AiMode::Plugins(plugins) => prepared.play(Some(plugins)),
+        AiMode::Interpreter | AiMode::Jit => prepared.play(None),
     }));
     match played {
         Ok(out) => {

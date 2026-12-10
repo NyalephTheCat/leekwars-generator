@@ -1,0 +1,38 @@
+[package]
+name = "leekwars-boss"
+description = "Leek Wars boss fights for leekwars-engine: arenas, mobs, their AIs (rebuilt from real fight records), and tools that check them against records (unofficial)"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+authors.workspace = true
+keywords = ["leekwars", "boss", "simulation"]
+categories = ["games", "simulation"]
+
+[features]
+default = []
+## Command-line tools over fight records and game data snapshots on disk.
+tools = ["leekwars-data/fs"]
+
+[dependencies]
+leekwars-engine.workspace = true
+leekwars-controller.workspace = true
+leekwars-ls.workspace = true
+leekwars-replay.workspace = true
+leekwars-data.workspace = true
+leekwars-fightlog.workspace = true
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+num_enum.workspace = true
+
+[[bin]]
+name = "boss-study"
+required-features = ["tools"]
+
+[lints]
+workspace = true
+
+[[bin]]
+name = "boss-check"
+required-features = ["tools"]

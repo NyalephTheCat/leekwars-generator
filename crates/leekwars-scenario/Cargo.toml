@@ -20,6 +20,7 @@ leekwars-engine.workspace = true
 leekwars-controller.workspace = true
 leekwars-ls.workspace = true
 leekwars-replay.workspace = true
+leekwars-boss.workspace = true
 leekwars-data.workspace = true
 leekwars-fightlog.workspace = true
 serde = { version = "1", features = ["derive"] }

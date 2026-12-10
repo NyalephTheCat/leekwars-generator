@@ -262,8 +262,30 @@ fn consume_censorship(
     }
 }
 
+/// Watches a replay: called before and after every AI turn (the board as the AI saw it, and
+/// as it left it), for studies of how entities decide (for instance mobs, whose AIs are not
+/// public).
+pub trait Observer {
+    /// A new attempt starts (another start-order or censorship reading): forget what was seen.
+    fn restart(&mut self) {}
+    /// `entity`'s AI is about to play (its turn start is done).
+    fn before_turn(&mut self, fight: &Fight<'_>, entity: EntityId) {
+        let _ = (fight, entity);
+    }
+    /// `entity`'s AI has played.
+    fn after_turn(&mut self, fight: &Fight<'_>, entity: EntityId) {
+        let _ = (fight, entity);
+    }
+}
+
+/// An observer that watches nothing.
+struct NoObserver;
+
+impl Observer for NoObserver {}
+
 /// Feeds the logged decisions of each entity to the engine.
 struct LogController<'a> {
+    observer: &'a mut dyn Observer,
     record: &'a [Action],
     stopped: Option<Divergence>,
     /// Censorship guesses to read the other way: (log index of the say, run start).
@@ -383,10 +405,18 @@ impl LogController<'_> {
 
 impl Controller for LogController<'_> {
     fn awaken(&mut self, fight: &mut Fight<'_>, plant: EntityId, _trigger: EntityId) {
-        self.play_turn(fight, plant);
+        self.play_logged(fight, plant);
     }
 
     fn play_turn(&mut self, fight: &mut Fight<'_>, entity: EntityId) {
+        self.observer.before_turn(fight, entity);
+        self.play_logged(fight, entity);
+        self.observer.after_turn(fight, entity);
+    }
+}
+
+impl LogController<'_> {
+    fn play_logged(&mut self, fight: &mut Fight<'_>, entity: EntityId) {
         loop {
             if self.stopped.is_some() {
                 fight.finished = true;
@@ -413,6 +443,15 @@ impl Controller for LogController<'_> {
 /// order *to the same order*, and which symbol runs of `say()` messages were censored (each
 /// censored character costs a random draw). Variants are tried until one replays exactly.
 pub fn replay(record: &FightRecord, catalog: &Catalog) -> Result<ReplayReport, Divergence> {
+    replay_observed(record, catalog, &mut NoObserver)
+}
+
+/// [`replay`], with `observer` watching every AI turn of each attempt.
+pub fn replay_observed(
+    record: &FightRecord,
+    catalog: &Catalog,
+    observer: &mut dyn Observer,
+) -> Result<ReplayReport, Divergence> {
     let setup = check_setup(record)?;
     let mut variants = vec![setup.start_order_redrawn];
     if !setup.start_order_redrawn {
@@ -424,7 +463,7 @@ pub fn replay(record: &FightRecord, catalog: &Catalog) -> Result<ReplayReport, D
     }
     let mut best: Option<Divergence> = None;
     for redraw in variants {
-        match replay_with_choices(record, catalog, redraw) {
+        match replay_with_choices(record, catalog, redraw, observer) {
             Ok(report) => return Ok(report),
             Err(e) => best = Some(best.map_or(e.clone(), |b| further(b, e))),
         }
@@ -439,11 +478,13 @@ fn replay_with_choices(
     record: &FightRecord,
     catalog: &Catalog,
     redraw: bool,
+    observer: &mut dyn Observer,
 ) -> Result<ReplayReport, Divergence> {
     let mut flips = BTreeSet::new();
     let mut best: Option<Divergence> = None;
     for _ in 0..=MAX_CENSORSHIP_RETRIES {
-        let (result, choices) = replay_variant(record, catalog, redraw, &flips);
+        observer.restart();
+        let (result, choices) = replay_variant(record, catalog, redraw, &flips, observer);
         let error = match result {
             Ok(report) => return Ok(report),
             Err(e) => e,
@@ -479,6 +520,7 @@ fn replay_variant(
     catalog: &Catalog,
     redraw: bool,
     flips: &BTreeSet<(usize, usize)>,
+    observer: &mut dyn Observer,
 ) -> (Result<ReplayReport, Divergence>, Vec<(usize, usize)>) {
     let spec = match fight_spec(record, catalog, redraw) {
         Ok(spec) => spec,
@@ -500,6 +542,7 @@ fn replay_variant(
     }
     fight.start();
     let mut controller = LogController {
+        observer,
         record: actions,
         stopped: None,
         flips,

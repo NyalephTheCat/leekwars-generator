@@ -109,7 +109,12 @@ pub fn build(prepared: &Prepared<'_>, out: &FightOutput) -> FightRecord {
                 .entities
                 .get(usize::from(id.0))
                 .unwrap_or(start.entity(id));
-            entity(e, start.entity(id).cell.map(|c| u32::from(c.0)))
+            let mut r = entity(e, start.entity(id).cell.map(|c| u32::from(c.0)));
+            // Dead at start (a boss fight's sleeping mobs): the site shows no life.
+            if !start.entity(id).is_alive() {
+                r.life = 0;
+            }
+            r
         })
         .collect();
     leeks.extend(out.entities.iter().skip(initial).map(|e| {
@@ -133,15 +138,24 @@ pub fn build(prepared: &Prepared<'_>, out: &FightOutput) -> FightRecord {
         dead.insert(e.real_id.to_string(), !e.is_alive());
     }
 
-    let obstacles = start
-        .map
-        .obstacle_anchors()
-        .map(|(cell, size)| (cell.0.to_string(), i32::from(size)))
-        .collect();
+    // A fixed map lists its obstacles by obstacle id, as the site's records do.
+    let fixed = prepared.setup.spec.fixed_map.as_ref();
+    let obstacles = match fixed {
+        Some(m) => m
+            .obstacles
+            .iter()
+            .map(|(cell, id)| (cell.0.to_string(), *id))
+            .collect(),
+        None => start
+            .map
+            .obstacle_anchors()
+            .map(|(cell, size)| (cell.0.to_string(), i32::from(size)))
+            .collect(),
+    };
     let data = FightData {
         version: 1,
         map: FightMap {
-            id: None,
+            id: fixed.map(|m| u64::from(m.id)),
             width: MAP_SIZE,
             height: MAP_SIZE,
             kind: start.map.theme,

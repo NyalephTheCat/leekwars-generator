@@ -847,6 +847,21 @@ dependencies = [
 ]
 
 [[package]]
+name = "leekwars-boss"
+version = "0.1.0"
+dependencies = [
+ "leekwars-controller",
+ "leekwars-data",
+ "leekwars-engine",
+ "leekwars-fightlog",
+ "leekwars-ls",
+ "leekwars-replay",
+ "num_enum",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
 name = "leekwars-capi"
 version = "0.1.0"
 dependencies = [
@@ -958,6 +973,7 @@ dependencies = [
 name = "leekwars-scenario"
 version = "0.1.0"
 dependencies = [
+ "leekwars-boss",
  "leekwars-controller",
  "leekwars-data",
  "leekwars-engine",

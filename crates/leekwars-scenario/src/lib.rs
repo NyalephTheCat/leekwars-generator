@@ -39,7 +39,7 @@ use std::collections::BTreeMap;
 
 use leekwars_engine::catalog::Catalog;
 use leekwars_fightlog::FightRecord;
-use leekwars_ls::{LogLine, run_fight};
+use leekwars_ls::LogLine;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
@@ -126,7 +126,7 @@ pub fn run(
     options: &RunOptions,
 ) -> Result<FightResult, Error> {
     let prepared = scenario.prepare(catalog, options.jit)?;
-    let out = run_fight(&prepared.setup);
+    let out = prepared.play(None);
     let record = record::build(&prepared, &out);
     Ok(FightResult {
         id: scenario.id.clone(),

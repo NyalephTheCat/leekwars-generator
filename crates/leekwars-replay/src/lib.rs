@@ -22,7 +22,7 @@ use thiserror::Error;
 
 mod fight;
 
-pub use fight::{ActionMismatch, ReplayReport, fight_spec, replay};
+pub use fight::{ActionMismatch, Observer, ReplayReport, fight_spec, replay, replay_observed};
 
 /// Why a replay stopped.
 #[derive(Clone, Debug, Error, PartialEq, Eq)]

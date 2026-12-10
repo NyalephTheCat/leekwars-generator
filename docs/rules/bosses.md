@@ -1,0 +1,160 @@
+# Boss fights
+
+How the four boss fights of the site are set up and how their mobs behave, in our own words.
+`leekwars-boss` implements it: the arenas (`arena.rs`, data in `data/bosses.json`), the
+cipher (`cipher.rs`) and the mobs' AIs (`mobs.rs`). Scenarios ask for a boss with
+`"boss": "<name or id>"` (`leekwars-scenario`).
+
+**Sources.** The mobs' AIs are **not public**. The official generator (upstream `8eb8bde`)
+knows boss fights only as a fight type (`TYPE_BOSS` 4), the `MOB_*` / `BOSS_*` constants, the
+boss chips (`CHIP_KILL` 417, `CHIP_APOCALYPSE` 418, `CHIP_DIVINE_PROTECTION` 419,
+`CHIP_GRAIL_PROTECTION` 448) and an entity hook that lets the hosting server plug in its own
+entity classes: the mobs' behaviour lives on the server, in no public repository of the
+leek-wars organisation (searched). The Java oracle therefore cannot play a mob: everything
+below about behaviour was reverse-engineered from real fight records, and checked against them
+turn by turn (§8). Sources are cited as:
+
+- `R:<fight id>`: a `fight/get` record (public; 1,000 harvested from the boss rankings, the
+  owner's leeks' histories and earlier collections; 438 recent ones, id ≥ 54,000,000, replay
+  through our engine — 410 exactly to the end, the other 28 up to a late divergence).
+- `E:<page id>`: an encyclopedia page (fr): 9239 *Les Boss*, 9247 *Apocalypse*, 9248
+  *Protection divine*, 9250 *Exaspération*, 14639 *Protection du Graal*.
+- `U:`: upstream constants (facts only, no code).
+
+## 1. The four bosses
+
+| Boss | id | Map | Level | Mobs | Advice (E:9239) |
+|---|---|---|---|---|---|
+| Nasu Samurai (`nasu_samurai`) | 1 | 1 (theme 6) | 100 | samurai, rōnin, 3 warriors, 3 pupils (`nasu_seito`) | group level 450 |
+| Fennel King (`fennel_king`) | 2 | 2 (theme 7) | 200 | king, scribe, 4 knights, 2 squires, Graal, 4 crystals | group level 1,200 |
+| Evil Pumpkin (`evil_pumpkin`) | 3 | 3 (theme 8) | 300 | pumpkin, hubbard, turban, warty (+ sleeping hubbard, turban, warty, offspring) | 8 leeks of level 301 |
+| Fennel & Pumpkin (`fennel_pumpkin`) | 1023 | 1023 (theme 8) | 300 | both sides: 21 mobs, 10 of them sleeping | — |
+
+A party is 1 to 8 leeks (E:9239); a farmer has at most 4, so 5+ leeks need a group of farmers,
+which the site forms over its websocket (out of reach of the HTTP API). The fight is of type 4
+(boss) on a fixed map (`data.map.id` = the boss id), the leeks are team 1 and the mobs team 2
+(fight farmer 0, `type` 4 in `data.leeks`).
+
+## 2. Setup
+
+- **Map**: fixed obstacles per boss (`bosses.json`, `map.obstacles`, from R:55435283,
+  R:55427104, R:55329231, R:55137779); identical in every record of a boss.
+- **Leeks' cells**: fixed by slot (the order of the party), the same in every record:
+  Nasu 474, 528, 508, 562, 563, 561, 473, 543; Fennel 228, 491, 563, 588, 404, 566, 558, 36;
+  Pumpkin 92, 301, 475, 515, 520, 384, 224, 80; Fennel & Pumpkin as Fennel but slots 6–7 on
+  549, 540.
+- **Mobs' cells**: fixed per mob, except the **crystals**, which start on cells that vary
+  between records with no relation to the fight's seed: the server draws them before the fight
+  (our engine draws them from the seed, on free cells away from everyone).
+- **Sleeping mobs**: on the pumpkin side some mobs start dead (no cell, `life` shown 0); they
+  enter through awakenings (§6).
+- **Characteristics**: the same in every record (`bosses.json`). Records do **not** list the
+  mobs' chips; `bosses.json` lists every chip each mob was seen using (plus 415/425 on the
+  pumpkin side, E:9239: *Réveil* and *Exaspération*; the Graal also has 418).
+- **Start order**: the usual frequency order (R:*). Seito frequency 1,000, Fennel King 1,000,
+  Pumpkin 10,000 and Graal 10,001 make them play first in their team.
+
+Mob summary (life, TP/MP, main weapon): samurai 2,000, 16/5, katana-like 408; rōnin 1,200,
+15/7; warrior 800, 15/5; seito 500, 10/3; Graal 1,000, 20/0; crystals 1, 0/0; king 10,000,
+19/5, Excalibur 409; scribe 6,000, 18/5; knight 4,000, 14/4; squire 2,000, 15/5; pumpkin
+24,000, 26/3, weapon 410; hubbard 12,000; turban 11,000; warty 13,000; offspring 8,000.
+
+## 3. Turn-1 lines
+
+Spoken at the start of the first turn (R:54002927 and every Nasu/Fennel record): samurai
+"Nani ?!" then "お前たち全員を切り刻んでやる！"; the first seito to play "Des poireaux ! Ils sont
+rentrés dans le camp !"; Fennel King (Fennel King only) "Oyez ! De vils poireaux nous assaillent
+aux portes du château !" then "Activez le Graal ! Montez-leur de quel bois on se chauffe !".
+
+## 4. Protections
+
+- **Divine protection** (419, E:9248) gives every ally the permanent, irreducible
+  *Invincible* state, removable only by a total debuff such as Exasperation. The Graal casts it
+  on its first turn, the crystals excluded (Fennel King); the pumpkin casts it on its first
+  turn (Evil Pumpkin, Fennel & Pumpkin). **Grail protection** (448, E:14639) is the same chip
+  for the Graal of Fennel & Pumpkin.
+- **Awakening** (415) resurrects a dead ally with permanent invincibility.
+- An invincible entity takes no damage; displacement (push, attract, swap) still applies.
+
+## 5. The Graal and the crystals (Fennel King, Fennel & Pumpkin)
+
+The Graal and the crystals never move; the crystals never act (R:*, 100 % agreement §8).
+On each Graal turn after the first, in this order (E:9239, checked on every Graal turn of the
+records):
+
+1. **A crystal is dead → Apocalypse** (418, E:9247): kills every enemy; the fight is lost.
+2. **The four crystals are aligned → Kill** (417) on itself: the Graal dies, its protection
+   ends with it, every mob becomes vulnerable. Aligned: in engine square coordinates with the
+   Graal at (gx, gy), red on (gx, gy+k), green on (gx, gy−k), blue on (gx+k, gy), yellow on
+   (gx−k, gy), any k ≥ 1. A beam passes through entities; an obstacle between the Graal and a
+   crystal breaks it (on these maps only the red beam can meet one, E:9239). Verified on all 44
+   kills of the records, with no aligned board left without a kill.
+3. Otherwise **fire ball** (413, range 2–6, line of sight) on the nearest enemy in reach.
+
+To win, the crystals must die too, after the Graal (E:9239). Displacement chips do no damage,
+so they move crystals safely: winning Fennel parties use about 4 inversions, 3.9 grapples and
+3.2 boxing gloves per fight (R:*).
+
+## 6. The cipher (Evil Pumpkin, Fennel & Pumpkin)
+
+The pumpkin side speaks numbers in Glagolitic numerals (U+2C00–2C08 units, U+2C09 and
+U+2C0B–2C12 tens, U+2C13–2C19, 2C1B, 2C1C hundreds; written hundreds, tens, units, a zero digit
+left out). Mobs speak one number on almost every turn (90–97 %).
+
+- **Blocks**: every 3 numbers spoken form a block encoding a cell C (0–612): concatenated in one
+  of the 6 orders, the three numbers give C × p × q with p and q primes > 612; C is the largest
+  cell that fits (575 of 595 blocks of the records decode; `cipher::decode_cell`).
+- **Check**: the first pumpkin-side mob to play after a block is complete, if a mob of its side
+  is dead, checks the cell. Free: it says "ⱂⱃⰻⰲⰵⱅ ⰱⱃⰰⱅ!" and awakens a dead ally on C (415).
+  Taken: it says "ⰽⱁⱂⰻⰾⰵ!!" and casts **Exasperation** (425) on itself: all its effects and
+  states are removed (its invincibility included) and it takes 20 % vulnerability for 1 turn
+  (E:9250). 42 of the 54 awakenings of the records land on the decoded cell (the rest follow
+  blocks that do not decode or overlap).
+- **Consequence for players**: listen to the numbers, decode the block, and have an entity on C
+  before the next pumpkin-side turn: the checker exasperates itself and becomes vulnerable;
+  every free check brings a sleeping mob back, invincible.
+
+## 7. The fighters (every other mob)
+
+Our model, a generic fighter driven by the mob's items, fitted to the records (`mobs.rs`):
+
+1. Antidote when poisoned; heals below 60 % life.
+2. Buffs and shields not active yet, on itself (or the nearest ally for chips with a minimum
+   range).
+3. Heals on allies below 50 %.
+4. When an enemy is within its engagement distance (seito 11, warrior 13, others the whole
+   map): attacks with the item of best expected damage from a cell within its MP, again while
+   TP last; else moves toward the nearest enemy (teleporting when far) and attacks again.
+5. Liberation on an enemy carrying 2+ effects of its allies; then walks toward the enemy with
+   the MP left.
+
+Each mob only uses the items its real counterpart uses on ≥ 3 % of its turns, most used first
+(`rates` in `bosses.json`, measured by `boss-check`). Invincible enemies are not targeted.
+
+## 8. Agreement with the records
+
+`boss-check <game data> <records.jsonl> --min-id 54000000` replays every record; before each
+mob turn it copies the board, plays our mob on the copy and compares with the real turn (438
+records, 28,795 mob turns up to the replays' divergences):
+
+| Mob | Turns | Same items | Item Jaccard | Same 1st item | Same targets | Acts/idles alike | Special decisions | Cipher number |
+|---|---|---|---|---|---|---|---|---|
+| Graal (Fennel King) | 484 | 92.6 % | 0.93 | 92.6 % | 90.5 % | 92.6 % | 156/156 | — |
+| Graal (F&P) | 145 | 88.3 % | 0.88 | 88.3 % | 86.2 % | 88.3 % | 41/41 | — |
+| crystals | 3,925 | 100 % | 1.00 | 100 % | 100 % | 100 % | — | — |
+| nasu_seito | 4,517 | 74.4 % | 0.82 | 81.0 % | 90.3 % | 91.5 % | — | — |
+| nasu_warrior | 5,758 | 50.2 % | 0.64 | 41.6 % | 75.4 % | 82.1 % | — | — |
+| nasu_samurai | 1,479 | 28.5 % | 0.45 | 39.8 % | 50.4 % | 91.5 % | — | — |
+| fennel_knight (FK) | 3,716 | 6.4 % | 0.26 | 20.4 % | 52.7 % | 84.5 % | — | — |
+| evil_pumpkin (EP) | 530 | 1.7 % | 0.29 | 40.9 % | 23.0 % | 97.0 % | 167/270 | 97.2 % |
+| **all** | 28,795 | 43.1 % | 0.58 | 50.9 % | 61.4 % | 89.8 % | 1,171/1,604 | 96.7 % |
+
+"Same items": the same multiset of items used in the turn; "special": awakenings, checks,
+protections, kill, apocalypse. The boss mechanics (Graal, crystals, protections, cipher checks)
+match the records; the fighters' exact item sequences are an approximation (their buff timing
+and target choice differ most), good enough to measure strategies, not to predict a turn.
+
+**Open:** the Graal's few mismatches are fire balls on another target or none (the server's
+target choice); the seito/warrior "idle" rule beyond their engagement distance; the order of
+checks when two blocks complete within one round; F&P's speakers (all non-Graal mobs speak in
+our model).
