@@ -269,6 +269,13 @@ pub trait NativeAis {
         let _ = (fight, plant, trigger);
         0
     }
+
+    /// The `say`s the native AIs made since the last call (author, logged text), delivered
+    /// after each native run to every living entity but the author, as a LeekScript `say` is
+    /// (`listen`). Natives that never speak to the LeekScript AIs keep the default (none).
+    fn take_says(&mut self) -> Vec<(EntityId, String)> {
+        Vec::new()
+    }
 }
 
 /// The engine controller: plays the AI step of each turn.
@@ -312,7 +319,14 @@ impl LsController<'_> {
             None => natives.play_turn(fight, entity),
             Some(t) => natives.awaken(fight, entity, t),
         };
+        let says = natives.take_says();
         self.st.end_execution(entity);
+        for (author, text) in says {
+            let receivers: Vec<usize> = (0..fight.entities.len())
+                .filter(|&i| i != usize::from(author.0) && fight.entities[i].is_alive())
+                .collect();
+            self.st.says.deliver(i32::from(author.0), &text, receivers);
+        }
         self.st
             .turn_ops
             .push([i64::from(turn), i64::from(fid(entity)), cost]);

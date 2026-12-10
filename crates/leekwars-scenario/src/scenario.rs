@@ -89,6 +89,12 @@ pub struct Scenario {
     pub farmers: Vec<Farmer>,
     /// The teams, in order (the first team is side 1 of the record).
     pub teams: Vec<Team>,
+    /// A boss fight (`1`, `"nasu_samurai"`, `"fennel_king"`, `"evil_pumpkin"`,
+    /// `"fennel_pumpkin"`, …): the scenario's single team fights the boss's mob team on the
+    /// boss's fixed map, from the arena's start cells (an entity's `cell` overrides its
+    /// slot's); the fight type is boss, the mobs are played by `leekwars-boss`'s AIs. Not part
+    /// of the oracle's format (the official generator has no mob AIs).
+    pub boss: Option<Code>,
 }
 
 impl Default for Scenario {
@@ -105,6 +111,7 @@ impl Default for Scenario {
             map: Value::Null,
             farmers: Vec::new(),
             teams: Vec::new(),
+            boss: None,
         }
     }
 }
@@ -290,6 +297,29 @@ pub struct Prepared<'c> {
     pub side_names: [Option<String>; 2],
     /// Leek id → fid.
     pub fight_ids: BTreeMap<String, usize>,
+    /// The boss of a boss fight (its mobs follow the scenario's entities).
+    pub boss: Option<leekwars_boss::Boss>,
+}
+
+impl Prepared<'_> {
+    /// Plays the fight (`plugins`: the AIs' compiled plugins, if any); a boss fight's mobs are
+    /// played by their native AIs.
+    pub fn play(&self, plugins: Option<&leekwars_ls::AiPlugins>) -> leekwars_ls::FightOutput {
+        match self.boss {
+            Some(boss) => {
+                let mut mobs = leekwars_boss::MobAis::new(
+                    boss,
+                    &self.setup.spec.entities,
+                    self.setup.spec.seed,
+                );
+                leekwars_ls::run_fight_with_natives(&self.setup, plugins, &mut mobs)
+            }
+            None => match plugins {
+                Some(p) => leekwars_ls::run_fight_with_plugins(&self.setup, p),
+                None => leekwars_ls::run_fight(&self.setup),
+            },
+        }
+    }
 }
 
 impl Scenario {
@@ -309,7 +339,31 @@ impl Scenario {
                 "`teams` must be a non-empty array".into(),
             ));
         }
-        let fight_type = self.fight_type.resolve(&FIGHT_TYPES, "fight type")?;
+        let boss = match &self.boss {
+            None => None,
+            Some(code) => {
+                let text = match code {
+                    Code::Number(n) => n.to_string(),
+                    Code::Name(s) => s.clone(),
+                };
+                let boss = leekwars_boss::Boss::parse(&text)
+                    .ok_or_else(|| Error::BadRequest(format!("unknown boss `{text}`")))?;
+                if self.teams.len() != 1 {
+                    return Err(Error::BadRequest(
+                        "a boss fight has one team (the mobs are added)".into(),
+                    ));
+                }
+                if self.teams[0].entities.len() > 8 {
+                    return Err(Error::BadRequest("a boss fight has at most 8 leeks".into()));
+                }
+                Some(boss)
+            }
+        };
+        let fight_type = if boss.is_some() {
+            4
+        } else {
+            self.fight_type.resolve(&FIGHT_TYPES, "fight type")?
+        };
         let context = self.context.resolve(&CONTEXTS, "context")?;
 
         let mut farmers: BTreeMap<i64, (String, String)> = BTreeMap::new();
@@ -403,7 +457,11 @@ impl Scenario {
                 chips: e.chips.clone(),
                 dead: false,
                 loot: None,
-                cell: e.cell.and_then(|c| Grid::standard().cell(c)),
+                cell: match (e.cell, boss) {
+                    (Some(c), _) => Grid::standard().cell(c),
+                    (None, Some(b)) => b.arena().player_cell(entities.len()),
+                    (None, None) => None,
+                },
             });
             let (farmer_name, country) = farmers.get(&farmer).cloned().unzip();
             infos.push(EntityInfo {
@@ -433,6 +491,38 @@ impl Scenario {
                 leek_id: id,
             });
         }
+        let mut fixed_map = None;
+        let mut boss_id = 0;
+        if let Some(b) = boss {
+            let arena = b.arena();
+            fixed_map = Some(arena.fixed_map());
+            boss_id = i64::from(b);
+            let players = entities.len();
+            for mob in arena.mob_entities(1, players, self.seed) {
+                let skin = arena
+                    .mobs
+                    .iter()
+                    .find(|m| m.name == mob.name)
+                    .map_or(0, |m| m.skin);
+                teams.push(1);
+                setups.push(EntitySetup {
+                    ai: None,
+                    ai_owner: 0,
+                    registers: None,
+                    leek_id: mob.real_id,
+                });
+                infos.push(EntityInfo {
+                    ai_name: None,
+                    ai_path: None,
+                    ai_id: 0,
+                    ai_owner: 0,
+                    farmer_name: Some("Leek Wars".to_owned()),
+                    farmer_country: Some("fr".to_owned()),
+                    skin,
+                });
+                entities.push(mob);
+            }
+        }
         let side_name = |side: usize| {
             self.teams
                 .get(side)
@@ -448,11 +538,11 @@ impl Scenario {
                     context: FightContext::from(context),
                     entities,
                     redraw_start_order: false,
-                    fixed_map: None,
+                    fixed_map,
                 },
                 info: FightInfo {
                     fight_id: self.fight_id,
-                    boss: 0,
+                    boss: boss_id,
                     batch: false,
                     anonymous: false,
                     loadouts: true,
@@ -469,6 +559,7 @@ impl Scenario {
             farmer_names: farmers.into_iter().map(|(id, (n, _))| (id, n)).collect(),
             side_names: [side_name(0), side_name(1)],
             fight_ids,
+            boss,
         })
     }
 }
