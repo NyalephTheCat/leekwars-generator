@@ -80,27 +80,35 @@ aux portes du château !" then "Activez le Graal ! Montez-leur de quel bois on s
 
 ## 5. The Graal and the crystals (Fennel King, Fennel & Pumpkin)
 
-The Graal and the crystals never move; the crystals never act (R:*, 100 % agreement §8).
-On each Graal turn after the first, in this order (E:9239, checked on every Graal turn of the
-records):
+The Graal and the crystals never move by themselves; the crystals never act (R:*, 100 %
+agreement §8). On each Graal turn after the first:
 
-1. **A crystal is dead → Apocalypse** (418, E:9247): kills every enemy; the fight is lost.
-2. **The four crystals are aligned → Kill** (417) on itself: the Graal dies, its protection
-   ends with it, every mob becomes vulnerable. Aligned: in engine square coordinates with the
-   Graal at (gx, gy), red on (gx, gy+k), green on (gx, gy−k), blue on (gx+k, gy), yellow on
-   (gx−k, gy), any k ≥ 1. A beam passes through entities; an obstacle between the Graal and a
-   crystal breaks it (on these maps only the red beam can meet one, E:9239). Verified on all 44
-   kills of the records, with no aligned board left without a kill.
-3. Otherwise **fire ball** (413, range 2–6, line of sight) on the nearest enemy in reach
-   whose area spares the crystals.
+1. **Its living crystals are all aligned → Kill** (417) on itself: the Graal dies, its
+   protection ends with it, every mob becomes vulnerable. Aligned: in engine square coordinates
+   with the Graal at (gx, gy), red on (gx, gy+k), green on (gx, gy−k), blue on (gx+k, gy),
+   yellow on (gx−k, gy), any k ≥ 1; a beam passes through entities, an obstacle between the
+   Graal and a crystal breaks it (on these maps only the red beam can meet one, E:9239).
+   **Dead crystals do not count**: over the 634 Graal turns of the 103 recent Fennel records
+   (raw actions, not only the replayed part), every turn with its four crystals dead is a kill
+   (16 of 16), and turns with one to three dead crystals kill or not as the living ones are
+   placed. With four living crystals it kills on every aligned board of the replayed turns
+   (95) and never otherwise.
+2. Otherwise **fire ball** (413, range 2–6, line of sight) on the nearest enemy in reach
+   whose area spares the crystals, or nothing.
 
-No mob ever damages a crystal in the records (every crystal death is on a leek's turn): our
-mobs skip any attack whose area reaches one of their crystals (this raised the Graal's
-agreement from 92.6 % to 94.8 %).
+**Apocalypse** (418, E:9247) is announced for crystals "destroyed during the Graal's turn"
+(E:9239). It never appears in the records: crystals died before a Graal turn 116 times
+(sometimes 4 in one round) with no apocalypse after. Our reading: only a crystal destroyed by
+the Graal's own turn triggers it, and the Graal never fires where it would (§8: skipping such
+targets raised its agreement from 92.6 % to 94.8 %). Our Graal therefore never casts it.
+**Consequence for players**: the crystals have 1 life; killing all four is the fastest way to
+end the protection (the Graal destroys itself on its next turn). Real parties also move them
+(about 4 inversions, 3.9 grapples, 3.2 boxing gloves per winning Fennel fight, R:*).
 
-To win, the crystals must die too, after the Graal (E:9239). Displacement chips do no damage,
-so they move crystals safely: winning Fennel parties use about 4 inversions, 3.9 grapples and
-3.2 boxing gloves per fight (R:*).
+To win, the crystals must die too (E:9239).
+
+While the Graal lives no mob damages a crystal in the records (after its death mobs killed 12
+of them): our mobs then skip any attack whose area reaches one of their crystals.
 
 ## 6. The cipher (Evil Pumpkin, Fennel & Pumpkin)
 

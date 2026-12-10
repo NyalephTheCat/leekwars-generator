@@ -206,15 +206,15 @@ fn crystal_side(name: &str) -> Option<(i32, i32)> {
     }
 }
 
-/// Whether every crystal stands on its beam: on the Graal's row or column, on its side, with
-/// no obstacle in between (entities do not block a beam).
+/// Whether every living crystal stands on its beam: on the Graal's row or column, on its side,
+/// with no obstacle in between (entities do not block a beam). Dead crystals do not count: with
+/// all four dead the Graal destroys itself too (16 of 16 such Graal turns in the records).
 pub fn crystals_aligned(fight: &Fight<'_>, graal: EntityId) -> bool {
     let grid = fight.map.grid();
     let Some(gc) = fight.entity(graal).cell else {
         return false;
     };
     let g = grid.geometry(gc);
-    let mut seen = 0;
     for e in &fight.entities {
         let Some((sx, sy)) = crystal_side(&e.name) else {
             continue;
@@ -222,7 +222,10 @@ pub fn crystals_aligned(fight: &Fight<'_>, graal: EntityId) -> bool {
         if e.kind != EntityType::Mob || e.team != fight.entity(graal).team {
             continue;
         }
-        let Some(c) = e.cell.filter(|_| e.is_alive()) else {
+        if !e.is_alive() {
+            continue;
+        }
+        let Some(c) = e.cell else {
             return false;
         };
         let p = grid.geometry(c);
@@ -240,9 +243,8 @@ pub fn crystals_aligned(fight: &Fight<'_>, graal: EntityId) -> bool {
                 return false;
             }
         }
-        seen += 1;
     }
-    seen == 4
+    true
 }
 
 /// The cipher's state, shared by the pumpkin side.
@@ -404,8 +406,9 @@ impl MobAis {
         }
     }
 
-    /// The Graal (§5): protection on turn 1; then apocalypse if a crystal is dead, kill on
-    /// itself if the crystals are aligned, else a fire ball on an enemy.
+    /// The Graal (§5): protection on turn 1; then kill on itself if its living crystals are
+    /// aligned, else a fire ball on an enemy (never one whose area reaches a crystal: the
+    /// apocalypse, for a crystal destroyed during the Graal's turn, is not seen in records).
     fn graal(&mut self, fight: &mut Fight<'_>, me: EntityId, turn: i32) {
         let Some(cell) = fight.entity(me).cell else {
             return;
@@ -420,14 +423,6 @@ impl MobAis {
             return;
         }
         let team = fight.entity(me).team;
-        let crystal_dead = fight
-            .entities
-            .iter()
-            .any(|e| e.team == team && crystal_side(&e.name).is_some() && !e.is_alive());
-        if crystal_dead {
-            fight.use_chip(me, chips::APOCALYPSE, cell, &mut Quiet);
-            return;
-        }
         if crystals_aligned(fight, me) {
             fight.use_chip(me, chips::KILL, cell, &mut Quiet);
             return;
@@ -872,11 +867,17 @@ fn best_attack(
         .filter(|x| x.team != team && x.is_alive() && !x.has_state(EntityState::Invincible))
         .filter_map(|x| Some((x.cell?, x.life)))
         .collect();
-    // The side's crystals: no mob ever hits them (the records show no crystal lost to a mob).
+    // The side's crystals while its Graal lives: no mob hits them then (records).
+    let graal_lives = fight
+        .entities
+        .iter()
+        .any(|x| x.team == team && x.is_alive() && x.name == "graal");
     let crystals: Vec<CellId> = fight
         .entities
         .iter()
-        .filter(|x| x.team == team && x.is_alive() && crystal_side(&x.name).is_some())
+        .filter(|x| {
+            graal_lives && x.team == team && x.is_alive() && crystal_side(&x.name).is_some()
+        })
         .filter_map(|x| x.cell)
         .collect();
     let roster = |id: EntityId| fight.entity(id).team;
