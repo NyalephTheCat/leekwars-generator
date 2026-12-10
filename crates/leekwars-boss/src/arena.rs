@@ -124,9 +124,51 @@ pub struct MobSpec {
     /// records checked by `boss-check`.
     #[serde(default)]
     pub rates: std::collections::BTreeMap<i32, f64>,
+    /// The chip sets real instances of this mob used over a whole fight (instances that played
+    /// at least 8 turns), with how many showed each: the server draws a mob's chips per fight
+    /// and instance (`docs/rules/bosses.md` §7). Empty: every instance has `chips`.
+    #[serde(default)]
+    pub kits: Vec<Kit>,
 }
 
+/// A chip set seen on real instances of a mob.
+#[derive(Clone, Debug, Deserialize)]
+pub struct Kit {
+    /// Chip ids.
+    pub chips: Vec<i32>,
+    /// Instances seen with it.
+    pub n: u32,
+}
+
+/// The boss mechanics' chips, which every instance keeps whatever its kit.
+const MECHANICS: [i32; 7] = [413, 415, 417, 418, 419, 425, 448];
+
 impl MobSpec {
+    /// The chips of one instance: a kit drawn by its share of the records (the boss
+    /// mechanics' chips always kept), or every chip seen when there is no kit.
+    pub fn draw_chips(&self, rng: &mut FightRng) -> Vec<i32> {
+        let total: u32 = self.kits.iter().map(|k| k.n).sum();
+        if total == 0 {
+            return self.chips.clone();
+        }
+        let mut pick = rng.int(0, total as i32 - 1);
+        let kit = self
+            .kits
+            .iter()
+            .find(|k| {
+                pick -= k.n as i32;
+                pick < 0
+            })
+            .unwrap_or(&self.kits[0]);
+        let mut chips = kit.chips.clone();
+        for &c in &self.chips {
+            if MECHANICS.contains(&c) && !chips.contains(&c) {
+                chips.push(c);
+            }
+        }
+        chips
+    }
+
     /// How often the real mob uses `item` (0 when never seen).
     pub fn rate(&self, item: i32) -> f64 {
         self.rates.get(&item).copied().unwrap_or(0.0)
@@ -168,6 +210,10 @@ pub struct Arena {
     pub player_cells: Vec<i32>,
     /// The mob team, in fight-id order (after the players).
     pub mobs: Vec<MobSpec>,
+    /// The cells the records' crystals started on (Fennel King: inside the castle); empty:
+    /// any free cell.
+    #[serde(default)]
+    pub crystal_cells: Vec<i32>,
 }
 
 fn arenas() -> &'static [Arena] {
@@ -206,7 +252,8 @@ impl Arena {
     }
 
     /// The mob team as engine entities on engine team `team`, for a fight with `players`
-    /// players (their start cells are kept free).
+    /// players (their start cells are kept free). Each mob's chips are a kit drawn from
+    /// `seed` ([`MobSpec::draw_chips`]).
     /// Crystals get distinct random free cells drawn from `seed` (the server draws them; they
     /// are anywhere on the map in records), away from the other start cells.
     pub fn mob_entities(&self, team: usize, players: usize, seed: i32) -> Vec<EntitySpec> {
@@ -228,8 +275,9 @@ impl Arena {
             .filter_map(|&c| grid.cell(c))
             .collect();
         let mut rng = FightRng::new(seed ^ 0x5eed_b055);
-        // Fennel King: the records' crystals start inside the castle, within 18 cells of the
-        // Graal (cells 9–415); Fennel & Pumpkin's anywhere.
+        // Fennel King: the records' crystals start inside the castle (`crystal_cells`, the 216
+        // cells seen over 2,481 starts), within 18 cells of the Graal; Fennel & Pumpkin's
+        // anywhere.
         let graal = self
             .mobs
             .iter()
@@ -237,6 +285,7 @@ impl Arena {
             .and_then(|m| m.cell)
             .and_then(|c| grid.cell(c));
         let castle = self.boss == i64::from(Boss::FennelKing);
+        let mut kits = FightRng::new(seed ^ 0x6b17_5eed);
         self.mobs
             .iter()
             .enumerate()
@@ -265,6 +314,8 @@ impl Arena {
                         if let Some(c) = c
                             && map.is_available(c)
                             && !taken.contains(&c)
+                            && (self.crystal_cells.is_empty()
+                                || self.crystal_cells.contains(&i32::from(c.0)))
                             && (!castle
                                 || (c.0 <= 415 && graal.is_some_and(|g| grid.distance(c, g) <= 18)))
                         {
@@ -288,7 +339,7 @@ impl Arena {
                     farmer: 0,
                     base,
                     weapons: m.weapons.clone(),
-                    chips: m.chips.clone(),
+                    chips: m.draw_chips(&mut kits),
                     dead: m.dead,
                     loot: None,
                     cell,

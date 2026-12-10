@@ -91,7 +91,8 @@ fn role(attack: &Attack) -> Role {
     match first.kind {
         EffectType::Teleport => Role::Move,
         EffectType::Damage | EffectType::Poison | EffectType::Debuff => Role::Attack,
-        EffectType::Heal => Role::Heal,
+        // Elevation (max life) is used like a heal: on whoever is hurt (records).
+        EffectType::Heal | EffectType::BoostMaxLife => Role::Heal,
         _ if !first.targets.contains(EffectTargets::ALLIES) => Role::Attack,
         _ => Role::Buff,
     }
@@ -266,6 +267,8 @@ pub struct MobAis {
     says: Vec<(EntityId, String)>,
     cipher: Cipher,
     seito_spoke: bool,
+    /// Living crystals at the end of the Graal's previous turn.
+    crystals_left: Option<usize>,
 }
 
 impl std::fmt::Debug for MobAis {
@@ -295,6 +298,7 @@ impl MobAis {
             says: Vec::new(),
             cipher: Cipher::default(),
             seito_spoke: false,
+            crystals_left: None,
         }
     }
 
@@ -407,13 +411,21 @@ impl MobAis {
     }
 
     /// The Graal (§5): protection on turn 1; then kill on itself if its living crystals are
-    /// aligned, else a fire ball on an enemy (never one whose area reaches a crystal: the
-    /// apocalypse, for a crystal destroyed during the Graal's turn, is not seen in records).
+    /// aligned, else apocalypse if a crystal died since its previous turn, else a fire ball
+    /// on an enemy (never one whose area reaches a crystal).
     fn graal(&mut self, fight: &mut Fight<'_>, me: EntityId, turn: i32) {
         let Some(cell) = fight.entity(me).cell else {
             return;
         };
         if turn == 1 {
+            let team = fight.entity(me).team;
+            self.crystals_left = Some(
+                fight
+                    .entities
+                    .iter()
+                    .filter(|x| x.team == team && x.is_alive() && crystal_side(&x.name).is_some())
+                    .count(),
+            );
             let chip = if self.boss == Boss::FennelPumpkin {
                 chips::GRAIL_PROTECTION
             } else {
@@ -423,6 +435,20 @@ impl MobAis {
             return;
         }
         let team = fight.entity(me).team;
+        let living = fight
+            .entities
+            .iter()
+            .filter(|x| x.team == team && x.is_alive() && crystal_side(&x.name).is_some())
+            .count();
+        let lost_crystal = self.crystals_left.is_some_and(|n| living < n);
+        self.crystals_left = Some(living);
+        // A crystal destroyed since its previous turn and still dead: apocalypse, every enemy
+        // dies, even when the living crystals are aligned (records: 46 of 46 such Graal turns;
+        // 0 of 253 when the dead crystals were resurrected before it).
+        if lost_crystal {
+            fight.use_chip(me, chips::APOCALYPSE, cell, &mut Quiet);
+            return;
+        }
         if crystals_aligned(fight, me) {
             fight.use_chip(me, chips::KILL, cell, &mut Quiet);
             return;
@@ -490,23 +516,12 @@ impl MobAis {
                 }
             }
         }
-        // Speak the next number of the block. A new block draws its cell: one time in six the
-        // cell of a living player-side entity (18 % of the records' blocks start on one, against
-        // 2 % for a uniform draw), else a free cell (§6).
+        // Speak the next number of the block. A new block draws its cell: a free cell (§6:
+        // never an occupied one at its first number in the replayed records, 0 of 251, and
+        // about as far from the entities as a uniform draw).
         if self.cipher.block.is_none() {
             let grid = Grid::standard();
             let mut cell = 0;
-            let team = fight.entity(me).team;
-            let held: Vec<u32> = fight
-                .entities
-                .iter()
-                .filter(|e| e.team != team && e.is_alive())
-                .filter_map(|e| e.cell)
-                .map(|c| c.0 as u32)
-                .collect();
-            if !held.is_empty() && self.rng.int(0, 5) == 0 {
-                cell = held[self.rng.int(0, held.len() as i32 - 1) as usize];
-            }
             for _ in 0..1000 {
                 if cell != 0 {
                     break;
@@ -557,16 +572,18 @@ impl MobAis {
         if items.iter().any(|a| a.item == chips::ANTIDOTE) && poisoned(fight, me) {
             self.cast_self(fight, me, chips::ANTIDOTE);
         }
-        // Heals.
-        let (life, max) = (fight.entity(me).life, fight.entity(me).max_life);
-        if life * 10 < max * 6 {
-            for a in items.iter().filter(|a| role(a) == Role::Heal) {
-                self.cast_self(fight, me, a.item);
-            }
+        // The TP the turn's attack needs (records: buffs and heals only take what the attack
+        // leaves, e.g. a knight that can reach an enemy swings its sword twice, 12 of its 14
+        // TP, and skips the 3-TP protein).
+        let reserve = attack_reserve(fight, me, &items);
+        // Heals: the hurt ally (or itself) with the lowest life share it can reach this turn.
+        for a in items.iter().filter(|a| role(a) == Role::Heal) {
+            self.heal_ally(fight, me, a);
         }
-        // Buffs not active yet.
+        let reserve = reserve.min(attack_reserve(fight, me, &items));
+        // Buffs not active yet, within the TP the attack leaves.
         for a in items.iter().filter(|a| role(a) == Role::Buff) {
-            if has_effect_of(fight, me, a.item) {
+            if has_effect_of(fight, me, a.item) || fight.entity(me).tp() - a.cost < reserve {
                 continue;
             }
             if a.min_range == 0 {
@@ -574,10 +591,6 @@ impl MobAis {
             } else {
                 self.cast_on_ally(fight, me, a);
             }
-        }
-        // Ally heals.
-        for a in items.iter().filter(|a| role(a) == Role::Heal) {
-            self.heal_ally(fight, me, a);
         }
         let aggro = aggro_of(name);
         let Some((target, distance)) = nearest_enemy(fight, me) else {
@@ -635,28 +648,55 @@ impl MobAis {
         }
     }
 
+    /// Heals the hurt ally or itself (life below max) with the lowest life share among those
+    /// `a` can reach from a cell within the MP left, walking there first (records: seitos and
+    /// warriors heal whoever is hurt within their MP plus the chip's range, lowest share
+    /// first, 7 times in 10).
     fn heal_ally(&mut self, fight: &mut Fight<'_>, me: EntityId, a: &Attack) {
-        let Some(from) = fight.entity(me).cell else {
+        let Some(here) = fight.entity(me).cell else {
             return;
         };
+        if fight.entity(me).cooldown(a.item).is_some() || fight.entity(me).tp() < a.cost {
+            return;
+        }
         let g = geometry_of(a);
         let team = fight.entity(me).team;
-        let mut best: Option<(i64, CellId)> = None;
+        let reach = Reach::new(fight, here, fight.entity(me).mp());
+        let mut best: Option<(i64, i32, CellId, CellId)> = None;
         for e in &fight.entities {
-            if e.team != team || !e.is_alive() || e.id == me || e.life * 2 >= e.max_life {
+            if e.team != team || !e.is_alive() || e.life >= e.max_life || e.max_life <= 0 {
+                continue;
+            }
+            if e.name.ends_with("_crystal") || e.name == "graal" {
                 continue;
             }
             let Some(c) = e.cell else { continue };
-            if geometry::can_target(&fight.map, &g, from, c) {
-                let missing = i64::from(e.max_life - e.life);
-                if best.is_none_or(|b| missing > b.0) {
-                    best = Some((missing, c));
+            let share = i64::from(e.life) * 1000 / i64::from(e.max_life);
+            for (from, d) in reach.cells() {
+                let from = if e.id == me && from != here {
+                    continue;
+                } else {
+                    from
+                };
+                let target = if e.id == me { from } else { c };
+                if !geometry::can_target(&fight.map, &g, from, target) {
+                    continue;
+                }
+                if best.is_none_or(|b| (share, d) < (b.0, b.1)) {
+                    best = Some((share, d, from, target));
                 }
             }
         }
-        if let Some((_, c)) = best {
-            fight.use_chip(me, a.item, c, &mut Quiet);
+        let Some((_, _, from, target)) = best else {
+            return;
+        };
+        if from != here {
+            let path = reach.path(from);
+            if path.is_empty() || fight.move_entity(me, &path, &mut Quiet) <= 0 {
+                return;
+            }
         }
+        fight.use_chip(me, a.item, target, &mut Quiet);
     }
 
     /// Attacks while something can hit an enemy from a cell within the MP left.
@@ -865,6 +905,24 @@ fn nearest_enemy(fight: &Fight<'_>, me: EntityId) -> Option<(EntityId, u32)> {
         .map(|(d, _, id)| (id, d))
 }
 
+/// TP to keep for this turn's attack: the best attack's cost times the uses its TP allows
+/// (per-turn use limit included), 0 when no enemy can be hit this turn.
+fn attack_reserve(fight: &Fight<'_>, me: EntityId, items: &[Attack]) -> i32 {
+    let Some((a, _, _)) = best_attack(fight, me, items) else {
+        return 0;
+    };
+    let tp = fight.entity(me).tp();
+    let cost = a.cost.max(1);
+    let mut uses = tp / cost;
+    if a.max_uses > 0 {
+        uses = uses.min(a.max_uses);
+    }
+    if a.cooldown > 0 {
+        uses = uses.min(1);
+    }
+    uses * cost
+}
+
 /// The best attack this mob can make now: item, firing cell (within its MP), target cell.
 fn best_attack(
     fight: &Fight<'_>,
@@ -910,7 +968,23 @@ fn best_attack(
         }
         let g = geometry_of(a);
         let value = expected_damage(fight, me, a);
-        for &(target, life) in &enemies {
+        // Area attacks may aim at a cell next to the enemy (records: a warrior's rockfall,
+        // range 5–7, hits enemies at 1–4 cells through an empty cell).
+        let radius = match g.area {
+            leekwars_data::Area::Circle1 | leekwars_data::Area::X1 => 1,
+            leekwars_data::Area::Circle2 | leekwars_data::Area::Plus2 => 2,
+            leekwars_data::Area::Circle3 | leekwars_data::Area::Plus3 => 3,
+            _ => 0,
+        };
+        let mut aims: Vec<(CellId, CellId, i32)> = Vec::new();
+        for &(victim, life) in &enemies {
+            for c in fight.map.grid().cells() {
+                if fight.map.grid().distance(c, victim) <= radius {
+                    aims.push((c, victim, life));
+                }
+            }
+        }
+        for &(target, victim, life) in &aims {
             for &(from, d) in &cells {
                 if fight.map.grid().distance(from, target) > u32::from(a.max_range) {
                     continue;
@@ -918,8 +992,17 @@ fn best_attack(
                 if !geometry::can_target(&fight.map, &g, from, target) {
                     continue;
                 }
-                let score = value - 4.0 * f64::from(d) - f64::from(life) * 0.001;
+                let score = value
+                    - 4.0 * f64::from(d)
+                    - f64::from(life) * 0.001
+                    - if target == victim { 0.0 } else { 0.5 };
                 if best.as_ref().is_some_and(|b| score <= b.0) {
+                    continue;
+                }
+                if target != victim
+                    && !geometry::area_cells(&fight.map, &g, from, target, Some(me), &roster)
+                        .contains(&victim)
+                {
                     continue;
                 }
                 if !crystals.is_empty()
