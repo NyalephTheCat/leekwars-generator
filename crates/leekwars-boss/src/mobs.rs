@@ -1046,6 +1046,10 @@ fn best_attack(
                 0.0
             };
             let value = through + other;
+            // Fully absorbed hits are rare in the records (Fennel knights: 9 of 580).
+            if value < 1.0 {
+                continue;
+            }
             for c in fight.map.grid().cells() {
                 if fight.map.grid().distance(c, victim) <= radius {
                     aims.push((c, victim, life, value));
