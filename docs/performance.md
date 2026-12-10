@@ -181,16 +181,52 @@ several operation limits, the private corpus replay (2,696/2,696) and the Java o
 comparison of 100 verdant and 100 private-AI scenarios in the three modes (100 % exact:
 actions, operations, logs).
 
+### Calls, second pass (2026-12-10, `perf4` branches)
+
+Same 8-scenario sets (sprout `3c3ad14`). Before = leekscript-rs `main` da6ead2 (v0.8.0),
+after = `perf4`; two interleaved rounds on the shared machine at load 14–21 (lab matches
+running). Instructions (`perf stat -e instructions:u`) are the steady measure; cycles, best
+round, are noisy at that load and wall time even more so.
+
+| AI | Mode | Instructions before → after | Cycles before → after |
+|---|---|---|---|
+| verdant | JIT | 91.2 G → 87.0 G (−4.7 %) | 42.2 G → 42.9 G (noise) |
+| verdant | plugin | 84.3 G → 79.9 G (−5.2 %) | 41.6 G → 38.8 G (1.07×) |
+| sprout | JIT | 178.6 G → 157.2 G (−12 %) | 113.3 G → 89.1 G (1.27×) |
+| sprout | plugin | 165.2 G → 143.6 G (−13 %) | 117.2 G → 87.3 G (1.34×) |
+
+Call-bound snippets (JIT, instructions): recursive `fib` −35 % (1,009 → 650 per call),
+calls of a user function −33 %, static methods with typed parameters −36 %, instance
+methods −25 %, object-heavy loop −19 %.
+
+| Change (leekscript-rs `perf4`) | Why |
+|---|---|
+| The native stack checked by comparing an address with the current segment's limit (`stacker` only to grow it) | `stacker::maybe_grow` asked for the stack pointer and a thread-local limit on every call |
+| Compiled calls: the backend lent to the VM for the run, the compiled-body check and the common binding inlined, the rare cases (copies, cells, conversions, defaults) out of line, empty frames and walks not freed, arguments dropped again only after an error | several hundred instructions of bookkeeping around a body of a few dozen |
+| User functions passed by index and host functions by id to their helpers (plugin ABI 4) | the helper matched the callee's IR node |
+| Arguments and results that their typed conversion keeps (containers before v5, instances of the class, allowed `null`) kept inline | sprout's methods take `Array`, `Map` and instances: the general conversion ran on every call |
+| `C.m(…)` from compiled code invoked in place when found and visible | static calls went through the general path: argument buffer, uncached lookup |
+| Call values dropped without the generic drop; instances and arrays decremented inline | three out-of-line drops per method call, mostly of null |
+| The free of a last reference out of the straight-line JIT code | the release sequences were a fifth of verdant's largest bodies |
+
+Exactness: conformance (v1 2,344/2,345, v2–v5 100 %) and the JIT and plugin differential
+and fuzz tests at every commit; on the final commit the workspace CI checks, the private
+corpus replay (2,696/2,696) and the Java oracle comparison of 100 verdant and 100
+private-AI scenarios in the three modes (100 % exact: actions, operations, logs; the oracle
+run with 2 jobs and a 20-minute limit per fight so that none timed out at that load).
+
+Not kept: one shared failure exit per body for the operation-limit checks (Cranelift's edge
+blocks made the code larger and slower to compile).
+
 ## Next
 
 - A sampling profile of the engine benchmark to find the last percent on one core (`perf`
   now works for user code: `perf record -e cycles:u`, callers through branch stacks `-b`).
 - Fast-profile shortcuts proper (decision G-007): rules computed differently but proven
   statistically equivalent; none needed so far.
-- LeekScript fights: the call protocol still costs about a fifth of sprout's JIT profile and
-  a tenth of verdant's (Rust set-up of the callee's frame and body, results moved through
-  `Result`s), then host calls (`LsHost::call` / `dispatch`, 6–7 % of verdant's) and verdant's
-  two largest bodies (`planFrom`, `useValue`: a third of its cycles in their own code;
-  `planFrom` alone is ~100 KB of machine code). Next steps: a native compiled-to-compiled call (the callee's frame and temporaries
-  set up without the interpreter's general path), element writes and `push` in place (RAM
-  accounting inline), smaller code for field reads and comparisons.
+- LeekScript fights: the call protocol is now about 400 instructions per compiled call
+  (Rust: frame, temporaries, body set-up, two dynamic calls, results through `Result`s);
+  the rest needs a native compiled-to-compiled call. Then host calls (`LsHost::call` /
+  `dispatch`, ~8 % of verdant's profile), verdant's two largest bodies (`planFrom`,
+  `useValue`: a third of its cycles, flat profile, spill-heavy), element writes and `push`
+  in place (≈1 % each), sprout's map operations.
