@@ -267,6 +267,8 @@ pub struct MobAis {
     says: Vec<(EntityId, String)>,
     cipher: Cipher,
     seito_spoke: bool,
+    /// Living crystals at the end of the Graal's previous turn.
+    crystals_left: Option<usize>,
 }
 
 impl std::fmt::Debug for MobAis {
@@ -296,6 +298,7 @@ impl MobAis {
             says: Vec::new(),
             cipher: Cipher::default(),
             seito_spoke: false,
+            crystals_left: None,
         }
     }
 
@@ -408,13 +411,21 @@ impl MobAis {
     }
 
     /// The Graal (§5): protection on turn 1; then kill on itself if its living crystals are
-    /// aligned, else a fire ball on an enemy (never one whose area reaches a crystal: the
-    /// apocalypse, for a crystal destroyed during the Graal's turn, is not seen in records).
+    /// aligned, else apocalypse if a crystal died since its previous turn, else a fire ball
+    /// on an enemy (never one whose area reaches a crystal).
     fn graal(&mut self, fight: &mut Fight<'_>, me: EntityId, turn: i32) {
         let Some(cell) = fight.entity(me).cell else {
             return;
         };
         if turn == 1 {
+            let team = fight.entity(me).team;
+            self.crystals_left = Some(
+                fight
+                    .entities
+                    .iter()
+                    .filter(|x| x.team == team && x.is_alive() && crystal_side(&x.name).is_some())
+                    .count(),
+            );
             let chip = if self.boss == Boss::FennelPumpkin {
                 chips::GRAIL_PROTECTION
             } else {
@@ -424,8 +435,22 @@ impl MobAis {
             return;
         }
         let team = fight.entity(me).team;
+        let living = fight
+            .entities
+            .iter()
+            .filter(|x| x.team == team && x.is_alive() && crystal_side(&x.name).is_some())
+            .count();
+        let lost_crystal = self.crystals_left.is_some_and(|n| living < n);
+        self.crystals_left = Some(living);
         if crystals_aligned(fight, me) {
             fight.use_chip(me, chips::KILL, cell, &mut Quiet);
+            return;
+        }
+        // A crystal destroyed since its previous turn without the Graal solved: apocalypse,
+        // every enemy dies (seen in 46 lost records, never in won ones; the server casts it
+        // on some such turns only, by a rule we do not know: we cast it on every one).
+        if lost_crystal {
+            fight.use_chip(me, chips::APOCALYPSE, cell, &mut Quiet);
             return;
         }
         let Some(attack) = fight.catalog.chip(chips::FIRE_BALL) else {
@@ -491,23 +516,12 @@ impl MobAis {
                 }
             }
         }
-        // Speak the next number of the block. A new block draws its cell: one time in six the
-        // cell of a living player-side entity (18 % of the records' blocks start on one, against
-        // 2 % for a uniform draw), else a free cell (§6).
+        // Speak the next number of the block. A new block draws its cell: a free cell (§6:
+        // never an occupied one at its first number in the replayed records, 0 of 251, and
+        // about as far from the entities as a uniform draw).
         if self.cipher.block.is_none() {
             let grid = Grid::standard();
             let mut cell = 0;
-            let team = fight.entity(me).team;
-            let held: Vec<u32> = fight
-                .entities
-                .iter()
-                .filter(|e| e.team != team && e.is_alive())
-                .filter_map(|e| e.cell)
-                .map(|c| c.0 as u32)
-                .collect();
-            if !held.is_empty() && self.rng.int(0, 5) == 0 {
-                cell = held[self.rng.int(0, held.len() as i32 - 1) as usize];
-            }
             for _ in 0..1000 {
                 if cell != 0 {
                     break;

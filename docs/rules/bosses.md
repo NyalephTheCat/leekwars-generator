@@ -97,13 +97,20 @@ agreement §8). On each Graal turn after the first:
    whose area spares the crystals, or nothing.
 
 **Apocalypse** (418, E:9247) is announced for crystals "destroyed during the Graal's turn"
-(E:9239). It never appears in the records: crystals died before a Graal turn 116 times
-(sometimes 4 in one round) with no apocalypse after. Our reading: only a crystal destroyed by
-the Graal's own turn triggers it, and the Graal never fires where it would (§8: skipping such
-targets raised its agreement from 92.6 % to 94.8 %). Our Graal therefore never casts it.
-**Consequence for players**: the crystals have 1 life; killing all four is the fastest way to
-end the protection (the Graal destroys itself on its next turn). Real parties also move them
-(about 4 inversions, 3.9 grapples, 3.2 boxing gloves per winning Fennel fight, R:*).
+(E:9239). It never appears in the won records, but it does in **46 of the 432 lost Fennel King
+records** (`lost.jsonl`, e.g. R:55324856, R:55320916, R:55335895): the Graal casts it on its
+own turn and every player-side entity dies at once (Kill on each), which ends the fight. In 39
+of the 46, a crystal had died since the Graal's previous turn; but crystals also died before
+Graal turns that brought no apocalypse (about 160 such turns in lost records, 120 in won
+ones), and 71 of the 187 won records lost 1 to 4 crystals before the Graal died. What decides
+it is unknown. Consequences:
+
+- **Our Graal** casts it whenever a crystal died since its previous turn and its kill
+  condition (item 1) does not hold: a dead crystal with the Graal unsolved is a lost fight in
+  the simulation, which makes our win rates conservative.
+- **For players**: never leave a crystal dead while the Graal is not solved; solve it by
+  aligning the four living crystals (116 of the 187 won records lost no crystal before the
+  Graal died).
 
 To win, the crystals must die too (E:9239).
 
@@ -119,12 +126,12 @@ left out). Mobs speak one number on almost every turn (90–97 %).
 - **Blocks**: every 3 numbers spoken form a block encoding a cell C (0–612): concatenated in one
   of the 6 orders, the three numbers give C × p × q with p and q primes > 612; C is the largest
   cell that fits (575 of 595 blocks of the records decode; `cipher::decode_cell`).
-- **The block's cell** is not drawn uniformly: at the first number of a block, 371 of 2,143
-  decoded cells of the records were the cell of a player-side entity (17 %; a uniform draw
-  over the free cells gives about 2 %), and the others are a little closer to the players than
-  uniform (25 % farther than 5 cells from every player entity, against 39 %). Our model draws
-  the cell of a random living player-side entity one time in six, else a free cell; the
-  server's rule is unknown.
+- **The block's cell** is a free cell. On the exact replays (`boss-study`, 251 decoded blocks
+  of Evil Pumpkin records), at the start of the turn of the mob speaking a block's first
+  number, the cell was never occupied (0 of 251), and its mean distance to the nearest entity
+  was 5.3 cells against 5.8 for a uniform free cell. An earlier count from moves-only position
+  tracking (371 of 2,143 blocks starting on a player's cell) did not hold on the exact
+  replays. Our model draws a uniform free cell; the server's rule is unknown.
 - **Check**: the first pumpkin-side mob to play after a block is complete, if a mob of its side
   is dead, checks the cell. Free: it says "ⱂⱃⰻⰲⰵⱅ ⰱⱃⰰⱅ!" and awakens a dead ally on C (415).
   Taken: it says "ⰽⱁⱂⰻⰾⰵ!!" and casts **Exasperation** (425) on itself: all its effects and
@@ -139,7 +146,18 @@ left out). Mobs speak one number on almost every turn (90–97 %).
   Of 2,092 checks followed with positions, 1,363 found the decoded cell held: 728 by a summon
   of the players, 612 by a leek, 23 by a mob; 217 found it free and awakened; in the other 512
   our position tracking (moves and deaths only) disagrees with the outcome. Blocking the cipher, mostly with summons, is how these
-  fights are won.
+  fights are won. On the exact replays, 509 of 546 checks found the cell held (93 %), and in
+  almost every case the holder was not on it when the block's last number was spoken: a
+  summon created on it (210) or an entity moved there (up to 20 cells, teleports included)
+  between that number and the check, usually the very next mob turn. The turn order leaves
+  one leek (and its summons, which play right after it) between two mobs, so the entity right
+  after the speaker of the last number must reach the cell.
+- **When the cell is not held** (330 lost Evil Pumpkin records): the dead mob comes back
+  invincible on the cell, at its own slot of the starting order (it plays right after its
+  awakener in 157 of 2,811 awakenings only); with more mobs than leeks alive, mobs play
+  several turns in a row, fewer of our turns fall between a block and its check, holds get
+  rarer and more mobs wake: the lost fights have a median of 4.5 awakenings (and still 12
+  exasperations), the won ones 0.
 
 ## 7. The fighters (every other mob)
 
