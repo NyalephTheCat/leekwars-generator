@@ -8,5 +8,5 @@ pub mod arena;
 pub mod cipher;
 pub mod mobs;
 
-pub use arena::{Arena, Boss, MobSpec};
+pub use arena::{Arena, Boss, Kit, MobSpec};
 pub use mobs::MobAis;
