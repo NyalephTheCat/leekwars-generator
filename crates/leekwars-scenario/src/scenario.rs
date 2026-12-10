@@ -320,6 +320,27 @@ impl Prepared<'_> {
             },
         }
     }
+
+    /// [`Prepared::play`] profiling the operations of the AIs of the starting entities
+    /// `profiled` (fids; see [`leekwars_ls::run_fight_profiled`]): the same fight, with one
+    /// profile per profiled entity that has an AI.
+    pub fn play_profiled(
+        &self,
+        plugins: Option<&leekwars_ls::AiPlugins>,
+        profiled: &[usize],
+    ) -> (leekwars_ls::FightOutput, Vec<leekwars_ls::AiProfile>) {
+        match self.boss {
+            Some(boss) => {
+                let mut mobs = leekwars_boss::MobAis::new(
+                    boss,
+                    &self.setup.spec.entities,
+                    self.setup.spec.seed,
+                );
+                leekwars_ls::run_fight_profiled(&self.setup, plugins, Some(&mut mobs), profiled)
+            }
+            None => leekwars_ls::run_fight_profiled(&self.setup, plugins, None, profiled),
+        }
+    }
 }
 
 impl Scenario {

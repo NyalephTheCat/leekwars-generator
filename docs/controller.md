@@ -37,6 +37,16 @@ engine turn loop ── Controller::play_turn(fight, entity) ──▶ leekwars-
   (`step.md`). `leekwars_ls::run_fight_with_natives` plays some entities of a LeekScript fight
   with native AIs (`NativeAis`: which starting entities, their turns and plants; their summons
   follow them), each run recorded in `turn_ops` with the cost the native AI reports (G-015).
+- **Operation profiles**: `leekwars_ls::run_fight_profiled` (`Prepared::play_profiled`,
+  `leekwars_batch::run_one_profiled`) plays the same fight with the AIs of chosen starting
+  entities profiled by `leekscript-vm` (leekscript-rs `docs/profiling.md`): they run in the
+  interpreter whatever the mode, and every run of their AI object (own turns, summons' turns,
+  plant awakenings outside their own runs, hooks) is attributed to the LeekScript functions and
+  lines that spent it. An `AiProfile` per entity holds the fight's merged profile (functions,
+  lines) and each run's function totals (`RunProfile`: turn, kind, entity played, operations).
+  A plant woken during its summoner's own run is part of that run. The fight, its logs and
+  `turn_ops` are the same as without profiling; an own turn's profiled operations are its
+  `turn_ops` entry less the farmer-log charges of a fatal error, billed after the run.
 - **Console lines**: `debug`, `debugW`, `debugE`, `debugC` are taken over by the controller
   (extra manifest entries, same costs as the library's) so that their lines carry the source
   file and line, as the reference's farmer log does.
