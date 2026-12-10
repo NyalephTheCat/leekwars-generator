@@ -144,15 +144,53 @@ table), the JIT and plugin differential and fuzz tests, the private corpus repla
 (2,696/2,696) and the Java oracle comparison of 100 verdant and 100 private-AI scenarios in
 the three modes (100 % exact: actions, operations, logs).
 
+### Calls (2026-12-10, `perf3` branches)
+
+Same 8-scenario sets; sprout is the deployed `3c3ad14`. Before = leekscript-rs `main`
+c45cd66 (tag v0.7.0), after = `perf3`; two interleaved rounds on the busy shared machine
+(load 14–30, lab matches running), best round kept. User cycles and instructions
+(`perf stat -e cycles:u,instructions:u`) are the steady measure; wall time is given for
+reference only (it varied by up to 1.7× between rounds at that load).
+
+| AI | Mode | Before | After | Cycles | Instructions | Time (best round) |
+|---|---|---|---|---|---|---|
+| verdant | JIT | 56.4 G | 44.2 G | **1.28×** | −20 % | 19.2 s → 11.3 s (0.42 → 0.71 fights/s) |
+| verdant | plugin | 52.1 G | 40.5 G | **1.29×** | −21 % | 13.5 s → 10.2 s (0.59 → 0.78 fights/s) |
+| sprout | JIT | 119.4 G | 105.7 G | **1.13×** | −13 % | 34.6 s → 29.9 s (0.23 → 0.27 fights/s) |
+| sprout | plugin | 115.3 G | 100.5 G | **1.15×** | −14 % | 33.2 s → 25.9 s (0.24 → 0.31 fights/s) |
+
+On call-bound snippets (JIT, instructions): recursive `fib` −16 %, method calls −24 %,
+`abs` / `min` / `max` / `count` in a loop −55 %.
+
+| Change (leekscript-rs `perf3`) | Why |
+|---|---|
+| A call into a compiled body binds its parameters straight into the temporaries the body reads them from; the frame only has the slots the body uses; the body's own locals stay in its temporaries until the frame is freed; its buffers are borrowed, not moved in and out of a pool (`BodyLayout`, plugin ABI 3) | each parameter was converted into the frame then moved again by the backend, every frame had all the function's slots, the dynamic locals went back to the frame only to be dropped with it |
+| Conversions skipped for parameters and returned values whose tag the conversion keeps | a match on the type and the value, and its result, per parameter and per return |
+| One call helper per kind of callee (library, host, user function, `m(…)`, `o.m(…)`) | a single helper matched every callee kind in a large function on every call |
+| Method calls through a per-site cache (receiver class → method; class of `this` → method and its `this`); the interpreter's method cache matches call-site names by address | `o.m(…)` searched the method at every call, `m(…)` up to three times |
+| Returned values stored in place; instance field writes (`o.x = v`, `x = v` in a class) in place through a per-site cache | a helper per `return`; field lookup, final/visibility checks and conversion per write |
+| `abs`, `min`, `max` on numbers and `count` on arrays computed inline (the library for any other argument) | a call and the library's argument handling for a few instructions |
+
+Not kept: checking the native stack every fourth call instead of every call (no gain), more
+inline conversion cases (made the common ones slower).
+
+Exactness, after these changes: conformance (v1 2,344/2,345, v2–v5 100 %), the JIT and
+plugin differential and fuzz tests plus targeted snippets (library functions on every kind of
+argument, conversions, defaults, recursion limit, typed/final/private field writes) under
+several operation limits, the private corpus replay (2,696/2,696) and the Java oracle
+comparison of 100 verdant and 100 private-AI scenarios in the three modes (100 % exact:
+actions, operations, logs).
+
 ## Next
 
 - A sampling profile of the engine benchmark to find the last percent on one core (`perf`
   now works for user code: `perf record -e cycles:u`, callers through branch stacks `-b`).
 - Fast-profile shortcuts proper (decision G-007): rules computed differently but proven
   statistically equivalent; none needed so far.
-- LeekScript fights: the call protocol is now the largest cost (a fifth to a third of the JIT
-  profiles: frame and body set-up, parameter binding and conversions, the helper and the
-  interpreter's `invoke` around every compiled-to-compiled call), then host calls. Next steps:
-  a lighter frame for compiled callees (their locals live in registers and temporaries),
-  field and element writes and `push` in place, and the common library functions (`count`,
-  `abs`, `min`/`max`) inline.
+- LeekScript fights: the call protocol still costs about a fifth of sprout's JIT profile and
+  a tenth of verdant's (Rust set-up of the callee's frame and body, results moved through
+  `Result`s), then host calls (`LsHost::call` / `dispatch`, 6–7 % of verdant's) and verdant's
+  two largest bodies (`planFrom`, `useValue`: a third of its cycles in their own code;
+  `planFrom` alone is ~100 KB of machine code). Next steps: a native compiled-to-compiled call (the callee's frame and temporaries
+  set up without the interpreter's general path), element writes and `push` in place (RAM
+  accounting inline), smaller code for field reads and comparisons.
