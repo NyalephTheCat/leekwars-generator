@@ -640,9 +640,17 @@ impl MobAis {
         if items.iter().any(|a| a.item == chips::LIBERATION) {
             self.liberate(fight, me);
         }
-        let _ = attacked;
-        // Leftover MP: stay in contact (move toward the target).
-        if fight.entity(me).mp() > 0
+        // Leftover MP after a strike in contact: step back to 2 cells, then strike again if
+        // something reaches from there (records, real test of 57e23e3: after a swing at 1, the
+        // Fennel King moves to 2 cells 27 times and to 3 cells 8 times, knights 33 and 28
+        // times, the scribe 21 and 15; then a flame, range 2-7). Else stay in contact.
+        if attacked
+            && fight.entity(me).mp() > 0
+            && nearest_enemy(fight, me).is_some_and(|(_, d)| d <= 1)
+        {
+            self.step_back(fight, me);
+            self.attack_loop(fight, me, &items);
+        } else if fight.entity(me).mp() > 0
             && let Some((t, _)) = nearest_enemy(fight, me)
         {
             self.walk_toward(fight, me, t, 1);
@@ -812,6 +820,42 @@ impl MobAis {
             }
         }
         self.walk_toward(fight, me, target, 0);
+    }
+
+    /// Moves to the nearest cell within the MP left at 2 cells from every enemy (3 if none).
+    fn step_back(&mut self, fight: &mut Fight<'_>, me: EntityId) {
+        let Some(here) = fight.entity(me).cell else {
+            return;
+        };
+        let team = fight.entity(me).team;
+        let foes: Vec<CellId> = fight
+            .entities
+            .iter()
+            .filter(|e| e.team != team && e.is_alive())
+            .filter_map(|e| e.cell)
+            .collect();
+        let grid = fight.map.grid();
+        let reach = Reach::new(fight, here, fight.entity(me).mp());
+        let mut best: Option<(u32, i32, CellId)> = None;
+        for (c, d) in reach.cells() {
+            let Some(near) = foes.iter().map(|&f| grid.distance(c, f)).min() else {
+                return;
+            };
+            let rank = match near {
+                2 => 0,
+                3 => 1,
+                _ => continue,
+            };
+            if best.is_none_or(|b| (rank, d) < (b.0, b.1)) {
+                best = Some((rank, d, c));
+            }
+        }
+        if let Some((_, d, c)) = best
+            && d > 0
+        {
+            let path = reach.path(c);
+            fight.move_entity(me, &path, &mut Quiet);
+        }
     }
 
     /// Walks toward `target`, stopping `keep` cells short of contact at best.
