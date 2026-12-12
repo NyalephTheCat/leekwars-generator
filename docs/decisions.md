@@ -128,3 +128,18 @@ batch summaries count native runs like AI runs. Native entities get no hooks and
 `NO_AI_EQUIPPED` warning. A plant woken by a native entity's own action runs through the
 controller that native AI passes to the action functions.
 
+## G-016 — Chests in scenarios: real stats, a LeekScript chest AI · 2026-12-12
+
+The site's server decides whether a fight has chests (about one in 19) and gives them to the
+generator with their characteristics and AI; the engine already placed them (as far from the
+nearest leek of each side), excluded them from the win and rewarded their killer (power, loot).
+Scenarios ask for one with an entity `"type": "chest"` and its kind: the chest takes the kind's
+level, characteristics and chips as all 256 chest records read show them (they do not scale),
+farmer −1, and plays `leekwars-scenario`'s `chest.ls`, a LeekScript AI rebuilt from the chests'
+turns in 231 real fights (passive at full life; hurt: regeneration below 60 % once, remission or
+cure, fortress or shield below 60 %, then rockfall and rock on the nearest entity in reach).
+LeekScript rather than a native AI because on the site too the chest's AI comes with the fight
+request, and because it then plays in every runner (plain, plugins, natives, profiled) without
+changes. The exact targeting rule of the real chests is unknown (it is not "nearest" in 43 % of
+the shots); the stats, placement, power and loot are checked by replaying 231 real chest fights
+exactly.

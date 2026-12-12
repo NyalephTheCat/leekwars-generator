@@ -13,6 +13,7 @@
 //!   winner.
 //! - [`replay_check`] / [`replay_check_json`]: replays a record through the engine
 //!   ([`leekwars_replay::replay`]).
+//! - [`chest`]: the chest kinds and the AI chests play (an entity `"type": "chest"`).
 //! - [`catalog_from_json`] (and, with the `fs` feature, [`catalog_from_snapshot`]): the
 //!   engine's catalog from game data.
 //!
@@ -32,6 +33,7 @@
 //! # }
 //! ```
 
+pub mod chest;
 mod record;
 mod scenario;
 

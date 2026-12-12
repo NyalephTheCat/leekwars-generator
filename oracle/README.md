@@ -87,6 +87,13 @@ its farmer's root (paths as on the site: `main.leek`, `lib/u.leek`); two leeks o
 share files but not disagree on one. Only LeekScript AIs: JavaScript/Python AIs need upstream's
 GraalVM isolate image, which the oracle does not fetch.
 
+Our scenarios (`leekwars-scenario`) take two extensions the oracle does not: `"boss"` (a boss
+fight against `leekwars-boss`'s mobs) and **chests**: an entity `{"type": "chest", "chest":
+"iron", "loot": {"228": 1}}` (`type`: `leek` or `chest`, or the `ENTITY_*` code; `chest`:
+`wood`, `iron`, `diamond` or 1–3) takes the level, characteristics and chips of real chests of
+that kind, no farmer (−1), the kind's name, and plays the built-in chest AI unless `ai` is
+given. Put each chest alone in a team after the players' (decision G-016).
+
 ## Response (one JSON object per line, same order)
 
 ```json

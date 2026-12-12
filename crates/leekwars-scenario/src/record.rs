@@ -3,7 +3,7 @@
 
 use std::collections::BTreeMap;
 
-use leekwars_data::{ChipId, FightContext, FightType, ItemId};
+use leekwars_data::{ChipId, EntityType, FightContext, FightType, ItemId};
 use leekwars_engine::entity::Entity as EngineEntity;
 use leekwars_engine::fight::Fight;
 use leekwars_engine::stat::FightStat;
@@ -110,6 +110,16 @@ pub fn build(prepared: &Prepared<'_>, out: &FightOutput) -> FightRecord {
                 .get(usize::from(id.0))
                 .unwrap_or(start.entity(id));
             let mut r = entity(e, start.entity(id).cell.map(|c| u32::from(c.0)));
+            // A chest's skin is its kind.
+            if e.kind == EntityType::Chest {
+                let skin = prepared
+                    .setup
+                    .info
+                    .entities
+                    .get(usize::from(id.0))
+                    .map_or(0, |i| i.skin);
+                r.extra.insert("skin".to_owned(), json!(skin));
+            }
             // Dead at start (a boss fight's sleeping mobs): the site shows no life.
             if !start.entity(id).is_alive() {
                 r.life = 0;
@@ -172,7 +182,11 @@ pub fn build(prepared: &Prepared<'_>, out: &FightOutput) -> FightRecord {
 
     let win = if out.winner >= 0 { out.winner + 1 } else { 0 };
     let mut sides: [Side; 2] = Default::default();
+    // Chests are on neither side.
     for (fid, e) in spec.entities.iter().enumerate() {
+        if e.kind == EntityType::Chest {
+            continue;
+        }
         let side = &mut sides[usize::from(prepared.teams[fid] != 0)];
         let level = e.level.clamp(0, i32::from(u16::MAX)) as u16;
         side.0.push(LeekSummary {
