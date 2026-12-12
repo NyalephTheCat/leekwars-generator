@@ -839,7 +839,9 @@ dependencies = [
 name = "leekwars-batch"
 version = "0.1.0"
 dependencies = [
+ "leekwars-data",
  "leekwars-engine",
+ "leekwars-fightlog",
  "leekwars-ls",
  "leekwars-scenario",
  "rayon",

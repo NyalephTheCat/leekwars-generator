@@ -13,6 +13,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
 use crate::Error;
+use crate::chest::{self, ChestKind};
 
 /// Fight type names, by code.
 const FIGHT_TYPES: [&str; 8] = [
@@ -140,10 +141,31 @@ pub struct Team {
     pub entities: Vec<Entity>,
 }
 
-/// A leek of the scenario.
+/// Entity types a scenario can hold, by name, from code 1 (the LeekScript `ENTITY_*`
+/// constants).
+const ENTITY_TYPES: [&str; 5] = ["leek", "bulb", "turret", "chest", "mob"];
+
+/// An entity of the scenario: a leek, or a chest.
+///
+/// A chest (`"type": "chest"`, with its kind in `chest`) takes its kind's level,
+/// characteristics and chips ([`crate::chest::CHEST_KINDS`]) whatever the build fields say,
+/// belongs to no farmer (`farmer` −1 unless given), is named after its kind and plays the
+/// built-in chest AI ([`crate::chest::CHEST_AI`]) unless `ai` gives one. Put each chest alone
+/// in its own team, after the players' teams: it is then everyone's enemy, as on the site,
+/// and the engine places it as far from the nearest leek of the first team as from the
+/// nearest leek of the second.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(default, deny_unknown_fields)]
 pub struct Entity {
+    /// Entity type: `leek` (default) or `chest` (or the `ENTITY_*` code: 1, 4).
+    #[serde(rename = "type", skip_serializing_if = "Option::is_none")]
+    pub kind: Option<Code>,
+    /// A chest's kind: `wood`, `iron`, `diamond` (or the `CHEST_*` code: 1, 2, 3).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub chest: Option<Code>,
+    /// A chest's loot, as the site's host gives it (logged when it is opened); default `{}`.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub loot: Option<Value>,
     /// Leek id (default: rank in the scenario, from 1).
     pub id: Option<i64>,
     /// Name (default `Leek <id>`).
@@ -191,6 +213,9 @@ pub struct Entity {
 impl Default for Entity {
     fn default() -> Self {
         Entity {
+            kind: None,
+            chest: None,
+            loot: None,
             id: None,
             name: None,
             farmer: None,
@@ -212,6 +237,44 @@ impl Default for Entity {
             cell: None,
             ai: None,
             registers: None,
+        }
+    }
+}
+
+impl Entity {
+    /// The kind of a chest entity, `None` for a leek. Errors on an unknown or unsupported
+    /// type, a chest without a known kind, a leek with one.
+    pub fn chest_kind(&self) -> Result<Option<&'static ChestKind>, Error> {
+        let kind = match &self.kind {
+            None => 1,
+            Some(code) => {
+                code.resolve(&ENTITY_TYPES, "entity type")?
+                    + i64::from(matches!(code, Code::Name(_)))
+            }
+        };
+        match (kind, &self.chest) {
+            (1, None) => Ok(None),
+            (1, Some(_)) => Err(Error::BadRequest(
+                "`chest` is for entities of type `chest`".into(),
+            )),
+            (4, Some(code)) => {
+                let kind = match code {
+                    Code::Number(n) => ChestKind::from_code(*n),
+                    Code::Name(s) => ChestKind::from_name(s),
+                };
+                kind.map(Some).ok_or_else(|| {
+                    Error::BadRequest(format!(
+                        "unknown chest kind {} (wood, iron, diamond or 1 to 3)",
+                        serde_json::to_string(code).unwrap_or_default()
+                    ))
+                })
+            }
+            (4, None) => Err(Error::BadRequest(
+                "a chest needs its kind: `chest`: wood, iron or diamond".into(),
+            )),
+            (k, _) => Err(Error::BadRequest(format!(
+                "entity type {k} is not supported in scenarios (leek 1, chest 4)"
+            ))),
         }
     }
 }
@@ -403,19 +466,29 @@ impl Scenario {
             for e in &team.entities {
                 let id = e.id.unwrap_or(next_id);
                 next_id += 1;
-                let farmer = e.farmer.unwrap_or(t as i64 + 1);
+                let chest = e.chest_kind()?;
+                if chest.is_some() && boss.is_some() {
+                    return Err(Error::BadRequest("boss fights have no chests".into()));
+                }
+                let farmer = e
+                    .farmer
+                    .unwrap_or(if chest.is_some() { -1 } else { t as i64 + 1 });
                 if farmer > 0 {
                     farmers
                         .entry(farmer)
                         .or_insert_with(|| (format!("Farmer {farmer}"), "fr".to_owned()));
                 }
-                let ai = e.ai.as_ref().map(Ai::source).transpose()?;
-                resolved.push((t, team, e, id, farmer, ai));
+                let ai = match (&e.ai, chest) {
+                    (Some(ai), _) => Some(ai.source()?),
+                    (None, Some(_)) => Some(chest::chest_ai()),
+                    (None, None) => None,
+                };
+                resolved.push((t, team, e, id, farmer, ai, chest));
             }
         }
         // Two leeks of a farmer may share files, not disagree on one.
         let mut farmer_files: BTreeMap<(i64, &str), &str> = BTreeMap::new();
-        for (_, _, _, _, farmer, ai) in &resolved {
+        for (_, _, _, _, farmer, ai, _) in &resolved {
             for (path, text) in ai.iter().flat_map(|a| a.files.iter()) {
                 let prev = farmer_files.entry((*farmer, path)).or_insert(text);
                 if prev != text {
@@ -446,7 +519,7 @@ impl Scenario {
         let mut setups = Vec::new();
         let mut teams = Vec::new();
         let mut fight_ids = BTreeMap::new();
-        for (t, _, e, id, farmer, ai) in resolved {
+        for (t, _, e, id, farmer, ai, chest) in resolved {
             let mut base = StatVec::ZERO;
             for (stat, value) in [
                 (FightStat::Life, e.life),
@@ -464,20 +537,36 @@ impl Scenario {
             ] {
                 base[stat] = value;
             }
+            let (kind, level, weapons, chips) = match chest {
+                Some(c) => {
+                    base = c.stats();
+                    (EntityType::Chest, c.level, Vec::new(), c.chips.to_vec())
+                }
+                None => (
+                    EntityType::Leek,
+                    e.level,
+                    e.weapons.clone(),
+                    e.chips.clone(),
+                ),
+            };
+            let default_name = || match chest {
+                Some(c) => c.name.to_owned(),
+                None => format!("Leek {id}"),
+            };
             fight_ids.insert(id.to_string(), entities.len());
             teams.push(t);
             entities.push(EntitySpec {
                 real_id: id,
-                kind: EntityType::Leek,
+                kind,
                 team: t,
-                level: e.level,
-                name: e.name.clone().unwrap_or_else(|| format!("Leek {id}")),
+                level,
+                name: e.name.clone().unwrap_or_else(default_name),
                 farmer,
                 base,
-                weapons: e.weapons.clone(),
-                chips: e.chips.clone(),
+                weapons,
+                chips,
                 dead: false,
-                loot: None,
+                loot: chest.and(e.loot.clone()),
                 cell: match (e.cell, boss) {
                     (Some(c), _) => Grid::standard().cell(c),
                     (None, Some(b)) => b.arena().player_cell(entities.len()),
@@ -485,15 +574,17 @@ impl Scenario {
                 },
             });
             let (farmer_name, country) = farmers.get(&farmer).cloned().unzip();
+            let farmerless = chest.is_some() && farmer <= 0;
             infos.push(EntityInfo {
                 ai_name: ai.as_ref().map(|a| a.entry.clone()),
                 // As the oracle's: paths start at the farmer's root folder.
                 ai_path: ai.as_ref().map(|a| format!("/{}", a.entry)),
                 ai_id: ai.as_ref().map_or(0, |a| file_id(farmer, a)),
                 ai_owner: farmer,
-                farmer_name: Some(farmer_name.unwrap_or_else(|| format!("Farmer {farmer}"))),
-                farmer_country: Some(country.unwrap_or_else(|| "fr".to_owned())),
-                skin: 0,
+                farmer_name: (!farmerless)
+                    .then(|| farmer_name.unwrap_or_else(|| format!("Farmer {farmer}"))),
+                farmer_country: (!farmerless).then(|| country.unwrap_or_else(|| "fr".to_owned())),
+                skin: chest.map_or(0, |c| c.code),
             });
             let registers = e.registers.as_ref().map(|m| {
                 m.iter()
