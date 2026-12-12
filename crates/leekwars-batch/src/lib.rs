@@ -164,6 +164,11 @@ pub struct EntitySummary {
     pub summon_ops: i64,
     /// System errors in its farmer log (invalid AI, crashes, too many operations…).
     pub errors: u32,
+    /// A chest (`"type": "chest"` in the scenario), not a leek.
+    pub chest: bool,
+    /// Who landed its last killing blow (fid of a starting entity; a summon's kill counts for
+    /// its summoner), when it died by an entity's hand.
+    pub killer: Option<usize>,
 }
 
 /// What one fight of a batch produced: the facts a lab keeps, not the fight log.
@@ -202,6 +207,20 @@ impl FightSummary {
                 *summon_ops.entry(owner).or_default() += ops;
             }
         }
+        // The last killer of each starting entity.
+        let mut killers: BTreeMap<usize, usize> = BTreeMap::new();
+        for action in &out.actions {
+            if let leekwars_fightlog::Action::PlayerDead {
+                entity,
+                killer: Some(k),
+            } = action
+                && let (Ok(victim), Ok(k)) = (usize::try_from(*entity), usize::try_from(*k))
+                && victim < starting
+                && let Some(k) = summoner(out, k, starting)
+            {
+                killers.insert(victim, k);
+            }
+        }
         let entities = out
             .entities
             .iter()
@@ -226,6 +245,8 @@ impl FightSummary {
                     max_run_ops,
                     summon_ops: summon_ops.get(&fid).copied().unwrap_or_default(),
                     errors,
+                    chest: e.kind == leekwars_data::EntityType::Chest,
+                    killer: killers.get(&fid).copied(),
                 }
             })
             .collect();
