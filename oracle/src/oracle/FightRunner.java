@@ -99,7 +99,9 @@ public final class FightRunner {
 				emit(out, response);
 				continue;
 			}
-			long timeout = request.path("timeout_ms").asLong(defaultTimeout);
+			// A missing or null `timeout_ms` means the default (asLong reads null as 0: every fight timed out at once)
+			var limit = request.path("timeout_ms");
+			long timeout = limit.isNumber() && limit.asLong() > 0 ? limit.asLong() : defaultTimeout;
 			Future<ObjectNode> future = executor.submit(() -> run(generator, request));
 			ObjectNode response;
 			boolean stuck = false;
