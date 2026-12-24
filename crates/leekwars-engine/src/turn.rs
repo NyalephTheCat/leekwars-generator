@@ -242,6 +242,9 @@ impl Fight<'_> {
             if turn <= self.max_turns && turn != self.last_turn_logged {
                 self.log(Action::NewTurn { turn });
                 self.last_turn_logged = turn;
+                if self.fight_type == crate::flag::CAPTURE_FLAG {
+                    self.respawn(turn);
+                }
                 if self.fight_type == FightType::BattleRoyale {
                     let alive = self.all_entities_by_team();
                     for e in alive {
@@ -312,6 +315,9 @@ impl Fight<'_> {
 
     /// Whether the fight is over (turns spec §6.1).
     pub fn is_over(&self) -> bool {
+        if self.fight_type == crate::flag::CAPTURE_FLAG {
+            return self.captured.is_some();
+        }
         let teams = 0..self.teams.len();
         if self.fight_type == FightType::ChestHunt {
             let chests_alive = teams
@@ -332,6 +338,9 @@ impl Fight<'_> {
     /// for a chest hunt where every surviving player wins. Summons are left out, as the
     /// reference removes them before computing it.
     pub fn compute_winner(&self, draw_check_life: bool) -> i32 {
+        if self.fight_type == crate::flag::CAPTURE_FLAG {
+            return self.captured.map_or(-1, |t| t as i32);
+        }
         let alive = |team: usize| {
             let members = || {
                 self.teams[team]

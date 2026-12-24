@@ -61,9 +61,9 @@ is built with it (P2), not before.
 
 ## G-009 — The fight-function catalogue is a WASM-clean crate of data and typed Rust · 2026-12-09
 
-`leekwars-controller` holds the 214 registered fight functions as data (name, category, fixed
+`leekwars-controller` holds the 218 registered fight functions as data (name, category, fixed
 cost, overload signatures, version bounds — the generator registry's facts and the site list),
-the 462 fight constants, their export as a `leekscript-host` manifest (plain data, so the
+the 464 fight constants, their export as a `leekscript-host` manifest (plain data, so the
 dependency is fine for WASM), and the functions themselves as typed Rust over `Fight`
 (`api::Api`): arguments already converted, results as Rust values, dynamic charges and console
 warnings through a `Meter`, plant awakenings through the engine `Controller` (one `Env` trait

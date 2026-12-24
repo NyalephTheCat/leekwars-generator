@@ -37,7 +37,7 @@ heal over time) count their duration on their *target's* turn (see §4.3).
    to the team count). In a battle royale every entity is its own team, numbered in insertion
    order (`State.java:533-535`).
 5. **Fight types** (`State.type`, the `type` of a record): 0 solo, 1 farmer, 2 team, 3 battle
-   royale, 4 boss, 5 war, 6 chest hunt, 7 colossus (`State.java:88-94`, `Fight.java:66`). Boss (4)
+   royale, 4 boss, 5 war, 6 chest hunt, 7 colossus (`State.java:88-94`, `Fight.java:66`), 8 capture the flag (§7.9). Boss (4)
    and war (5) have no rule of their own in the engine: they follow the generic two-sided rules.
    **Context** (0 test, 1 challenge, 2 garden, 3 tournament, 4 AI tournament, 5 BR;
    `State.java:80-85`) only matters for chests (§6.3) and the map theme.
@@ -548,6 +548,22 @@ Type 7 (`State.java:790-798`, `State.java:1129-1137`, `effect/EffectMultiplyStat
 ### 7.8 Other fight types
 
 Solo, farmer, team, boss and war use the generic rules. Team fights add turrets.
+
+### 7.9 Capture the flag
+
+Type 8, new in Leek Wars 3.07. **Not from the Java source**: rebuilt from the forum topic, the
+site's lists and 12 real fights (2026-12-24).
+
+- One flag per team (entity type 7 for `getType`), after the leeks: permanently invincible, takes
+  no turn. Observed start cells: 317 (first team) and 295 (second), with no obstacle in the zones.
+- A team's zone is the cells within 2 of its flag's start cell. The fight ends as soon as the
+  enemy flag stands in it, and that team wins; kills do not end the fight.
+- A dead leek (not a summon) comes back at the start of the third round after its death, with half
+  its life.
+- Assumed, not observed: a draw at the turn limit; which cell of the zone a leek comes back on
+  (here the free one nearest the flag's start cell); its place in the play order (here its
+  initial one); whether `getAllies` and `getEnemies` hold the flags (here they do).
+- Not done: the `FLAG_CAPTURED` action (19) the site logs at the capture.
 
 ## 8. Random draws outside attacks and effects
 

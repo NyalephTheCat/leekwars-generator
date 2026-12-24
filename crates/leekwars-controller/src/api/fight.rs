@@ -130,6 +130,27 @@ impl Api<'_, '_> {
             })
     }
 
+    /// `getAlliedFlag` / `getEnemyFlag`: capture the flag only.
+    pub fn flag(&self, side: Side) -> Option<i32> {
+        self.fight.flag_of(self.flag_team(side)).map(fid)
+    }
+
+    /// `getAlliedFlagZone` / `getEnemyFlagZone`: the cells of a team's zone.
+    pub fn flag_zone(&self, side: Side) -> Vec<i32> {
+        self.fight
+            .flag_zone(self.flag_team(side))
+            .into_iter()
+            .map(|c| i32::from(c.0))
+            .collect()
+    }
+
+    fn flag_team(&self, side: Side) -> usize {
+        match side {
+            Side::Allies => self.my_team(),
+            Side::Enemies => 1 - self.my_team().min(1),
+        }
+    }
+
     /// `getAlliedTurret` / `getEnemyTurret`: team fights only, dead or alive.
     pub fn turret(&self, side: Side) -> Option<i32> {
         if self.fight.fight_type != FightType::Team {

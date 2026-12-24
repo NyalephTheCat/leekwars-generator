@@ -151,6 +151,10 @@ pub struct Fight<'c> {
     pub finished: bool,
     /// Colossus multiplier (0 outside colossus fights).
     pub colossus: i32,
+    /// Capture the flag: the engine team that brought the enemy flag into its zone.
+    pub captured: Option<usize>,
+    /// Capture the flag: dead leeks and the turn they died.
+    pub fallen: Vec<(EntityId, i32)>,
     /// Plants each entity woke since its last turn start (mover, plant).
     pub woken: Vec<(EntityId, EntityId)>,
     /// Loot of chests (chest → loot object), supplied by the host.
@@ -194,6 +198,8 @@ impl<'c> Fight<'c> {
             awakening: None,
             finished: false,
             colossus: 0,
+            captured: None,
+            fallen: Vec::new(),
             woken: Vec::new(),
             chest_loot: Vec::new(),
             deferred_moves: Vec::new(),
@@ -236,6 +242,8 @@ impl<'c> Fight<'c> {
             awakening,
             finished,
             colossus,
+            captured,
+            fallen,
             woken,
             chest_loot,
             searched_cells,
@@ -261,6 +269,8 @@ impl<'c> Fight<'c> {
         self.awakening = *awakening;
         self.finished = *finished;
         self.colossus = *colossus;
+        self.captured = *captured;
+        self.fallen.clone_from(fallen);
         self.woken.clone_from(woken);
         self.chest_loot.clone_from(chest_loot);
         self.searched_cells = *searched_cells;
@@ -547,6 +557,10 @@ impl<'c> Fight<'c> {
 
     fn die(&mut self, id: EntityId) {
         self.entity_mut(id).life = 0;
+        if self.fight_type == crate::flag::CAPTURE_FLAG && !self.entity(id).summon {
+            let turn = self.order.turn();
+            self.fallen.push((id, turn));
+        }
         // Effects it cast are removed from their targets, front first.
         while let Some(&key) = self.entity(id).launched.first() {
             self.entity_mut(id).launched.remove(0);

@@ -23,6 +23,7 @@ pub mod catalog;
 pub mod effect;
 pub mod entity;
 pub mod fight;
+pub mod flag;
 pub mod geometry;
 pub mod grid;
 pub mod map;

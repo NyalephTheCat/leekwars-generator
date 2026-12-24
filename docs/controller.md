@@ -5,7 +5,7 @@ Two crates sit between the engine and the AIs (design: `leekwars-dev`
 
 | Crate | What | Depends on | WASM |
 |---|---|---|---|
-| `leekwars-controller` | the **fight-function catalogue**: the 214 functions the official generator registers (210 listed on the site, plus `lama`, `getCurrentCooldown`, `getFarestEnemy`, `getFarestAlly`) as data (`catalogue`), the 462 fight constants, their export as a `leekscript-host` manifest (`manifest`), and the functions themselves as typed Rust over a running `Fight` (`api`), with the searches they need (`search`) | engine, `leekscript-host` (plain data) | yes |
+| `leekwars-controller` | the **fight-function catalogue**: the 218 functions: the 214 the official generator registered before 3.07 and the 4 of capture the flag (214 listed on the site, plus `lama`, `getCurrentCooldown`, `getFarestEnemy`, `getFarestAlly`) as data (`catalogue`), the 464 fight constants, their export as a `leekscript-host` manifest (`manifest`), and the functions themselves as typed Rust over a running `Fight` (`api`), with the searches they need (`search`) | engine, `leekscript-host` (plain data) | yes |
 | `leekwars-ls` | the **LeekScript controller**: compiles each distinct AI once per fight, runs the AIs with `leekscript-vm` — lifecycle, budgets, errors, logs, registers, messages, summons, plant awakenings, hooks (`docs/rules/ai.md`) | controller, `leekscript-vm` | not checked |
 
 ## How a call flows

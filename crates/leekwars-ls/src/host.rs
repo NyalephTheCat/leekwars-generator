@@ -814,6 +814,17 @@ impl<'c> LsHost<'_, 'c> {
                 let (side, life) = side_life(f);
                 Ok(int(api.entities(side, life).len() as i64))
             }
+            F::GetAlliedFlag => Ok(int_or_null(api.flag(Side::Allies).map(i64::from))),
+            F::GetEnemyFlag => Ok(int_or_null(api.flag(Side::Enemies).map(i64::from))),
+            F::GetAlliedFlagZone | F::GetEnemyFlagZone => {
+                let side = if f == F::GetAlliedFlagZone {
+                    Side::Allies
+                } else {
+                    Side::Enemies
+                };
+                let zone = api.flag_zone(side);
+                convert::ints(bridge.vm.ctx(), zone.into_iter().map(i64::from))
+            }
             F::GetAlliedTurret | F::GetEnemyTurret => {
                 let side = if f == F::GetAlliedTurret {
                     Side::Allies

@@ -16,7 +16,7 @@ use crate::Error;
 use crate::chest::{self, ChestKind};
 
 /// Fight type names, by code.
-const FIGHT_TYPES: [&str; 8] = [
+const FIGHT_TYPES: [&str; 9] = [
     "solo",
     "farmer",
     "team",
@@ -25,6 +25,7 @@ const FIGHT_TYPES: [&str; 8] = [
     "war",
     "chest_hunt",
     "colossus",
+    "capture_flag",
 ];
 
 /// Fight context names, by code.
@@ -649,6 +650,44 @@ impl Scenario {
                 registers,
                 leek_id: id,
             });
+        }
+        // Capture the flag: one flag per team, after the leeks.
+        if fight_type == 8 {
+            for t in 0..2 {
+                let mut base = StatVec::ZERO;
+                base[FightStat::Life] = 1;
+                let id = -1 - t as i64;
+                teams.push(t);
+                entities.push(EntitySpec {
+                    real_id: id,
+                    kind: leekwars_engine::flag::FLAG,
+                    team: t,
+                    level: 1,
+                    name: "flag".to_owned(),
+                    farmer: -1,
+                    base,
+                    weapons: Vec::new(),
+                    chips: Vec::new(),
+                    dead: false,
+                    loot: None,
+                    cell: None,
+                });
+                infos.push(EntityInfo {
+                    ai_name: None,
+                    ai_path: None,
+                    ai_id: 0,
+                    ai_owner: -1,
+                    farmer_name: None,
+                    farmer_country: None,
+                    skin: 0,
+                });
+                setups.push(EntitySetup {
+                    ai: None,
+                    ai_owner: -1,
+                    registers: None,
+                    leek_id: id,
+                });
+            }
         }
         let mut fixed_map = None;
         let mut boss_id = 0;

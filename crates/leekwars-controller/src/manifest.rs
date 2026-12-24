@@ -139,7 +139,7 @@ mod tests {
     fn manifest_is_valid() {
         let m = manifest();
         assert_eq!(m.validate(), Ok(()));
-        assert_eq!(m.functions.len(), 214);
+        assert_eq!(m.functions.len(), 218);
         let f = m
             .functions
             .iter()

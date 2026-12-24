@@ -57,8 +57,9 @@ impl geometry::Roster for FightRoster<'_> {
 impl Fight<'_> {
     /// Whether an entity may act now: it is the current entity, or the awakening plant.
     pub fn can_act(&self, id: EntityId) -> bool {
-        self.order.current() == Some(id)
-            || (self.awakening == Some(id) && self.entity(id).is_alive())
+        self.captured.is_none()
+            && (self.order.current() == Some(id)
+                || (self.awakening == Some(id) && self.entity(id).is_alive()))
     }
 
     fn critical_roll(&mut self, id: EntityId) -> bool {
@@ -418,6 +419,7 @@ impl Fight<'_> {
         }
         self.map.place(id, to);
         self.entity_mut(id).cell = Some(to);
+        self.check_capture();
     }
 
     /// Forced move (spec §10.4).
@@ -460,6 +462,7 @@ impl Fight<'_> {
         self.map.place(target, a);
         self.entity_mut(caster).cell = Some(b);
         self.entity_mut(target).cell = Some(a);
+        self.check_capture();
         self.passive(target, EffectType::MovedToMp, 0);
         self.deferred_moves.push((caster, Some(a), b));
         self.deferred_moves.push((target, Some(b), a));
@@ -682,6 +685,8 @@ impl Fight<'_> {
         let entity = self.entity(id);
         let states: Vec<EntityState> = if entity.kind == EntityType::Turret {
             vec![EntityState::Static]
+        } else if entity.kind == crate::flag::FLAG {
+            vec![EntityState::Invincible]
         } else if let Some(t) = entity.summon_template.and_then(|t| self.catalog.summon(t)) {
             t.states.clone()
         } else {
