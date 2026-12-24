@@ -700,6 +700,10 @@ error `REMOVED_FUNCTION`.
 - `getAlliesLife()`: sum of the current life of self's alive team members, self included; in
   `beforeFight` it is self's life only (`:344-351`). `getEnemiesLife()`: sum over alive enemies;
   in `beforeFight` it is 0 (`:191-199`). Sums are 32-bit.
+- `getAlliedFlag()` / `getEnemyFlag()` (15), `getAlliedFlagZone()` / `getEnemyFlagZone()` (30):
+  only in capture the flag (fight type 8): the flag's fid and the cells of the team's zone; null
+  and an empty array elsewhere. Names and costs from the site's list (3.07), behaviour observed
+  ([turns](turns.md) §7.9).
 - `getAlliedTurret()` / `getEnemyTurret()`: only in team fights (fight type 2): the first entity
   of type turret in self's team list / in the enemy list, **dead or alive**; otherwise (other
   fight types, no turret) null (`:205-221`).
@@ -1123,7 +1127,7 @@ Values (generated from the site list; † = deprecated):
 
 - **`USE_*`** (11): INVALID_STATE=-8, MAX_USES=-7, RESURRECT_INVALID_ENTITY=-6, TOO_MANY_SUMMONS=-5, INVALID_POSITION=-4, INVALID_COOLDOWN=-3, NOT_ENOUGH_TP=-2, INVALID_TARGET=-1, FAILED=0†, SUCCESS=1, CRITICAL=2
 
-- **`ENTITY_*`** (6): LEEK=1, BULB=2, TURRET=3, CHEST=4, MOB=5, PLANT=6
+- **`ENTITY_*`** (7): LEEK=1, BULB=2, TURRET=3, CHEST=4, MOB=5, PLANT=6, FLAG=7
 
 - **`BULB_*`** (10): PUNY=1, FIRE=2, HEALER=3, ROCKY=4, ICED=5, LIGHTNING=6, METALLIC=7, WIZARD=8, TACTICIAN=11, SAVANT=12
 
@@ -1143,7 +1147,7 @@ Values (generated from the site list; † = deprecated):
 
 - **`LAUNCH_TYPE_*`** (7): LINE=1, DIAGONAL=2, STAR=3, STAR_INVERTED=4, DIAGONAL_INVERTED=5, LINE_INVERTED=6, CIRCLE=7
 
-- **`FIGHT_TYPE_*`** (8): SOLO=0, FARMER=1, TEAM=2, BATTLE_ROYALE=3, BOSS=4, WAR=5, CHEST_HUNT=6, COLOSSUS=7
+- **`FIGHT_TYPE_*`** (9): SOLO=0, FARMER=1, TEAM=2, BATTLE_ROYALE=3, BOSS=4, WAR=5, CHEST_HUNT=6, COLOSSUS=7, CAPTURE_FLAG=8
 
 - **`FIGHT_CONTEXT_*`** (6): TEST=0, CHALLENGE=1, GARDEN=2, TOURNAMENT=3, AI_TOURNAMENT=4, BATTLE_ROYALE=5†
 

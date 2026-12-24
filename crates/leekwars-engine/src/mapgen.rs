@@ -195,8 +195,19 @@ fn place_entities(
 ) -> Vec<(EntityId, Option<CellId>)> {
     let grid = map.grid();
     let mut cells: Vec<(EntityId, Option<CellId>, usize)> = Vec::new();
+    // Capture the flag: the flags first, on their fixed cells, their zones cleared.
+    for (team, entities) in request.teams.iter().enumerate().take(2) {
+        for flag in entities.iter().filter(|p| p.kind == crate::flag::FLAG) {
+            let home = crate::flag::HOMES[team];
+            for around in square(grid, home, crate::flag::ZONE_RADIUS as i32) {
+                map.remove_obstacle(around);
+            }
+            map.place(flag.entity, home);
+            cells.push((flag.entity, Some(home), team));
+        }
+    }
     for (team, entities) in request.teams.iter().enumerate() {
-        for placement in entities {
+        for placement in entities.iter().filter(|p| p.kind != crate::flag::FLAG) {
             let cell = match request.fight_type {
                 FightType::BattleRoyale => random_cell(rng, map),
                 FightType::ChestHunt if placement.kind == EntityType::Chest => {

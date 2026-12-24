@@ -155,6 +155,7 @@ impl<'c> Fight<'c> {
         let contenders: Vec<Contender> = fight
             .entities
             .iter()
+            .filter(|e| e.kind != crate::flag::FLAG)
             .map(|e| Contender {
                 entity: e.id,
                 team: e.team,
@@ -198,7 +199,10 @@ impl<'c> Fight<'c> {
         // Permanent states, ascending fight id (turrets).
         for i in 0..fight.entities.len() {
             let id = EntityId(i as u16);
-            if fight.entity(id).kind == EntityType::Turret {
+            if matches!(
+                fight.entity(id).kind,
+                EntityType::Turret | crate::flag::FLAG
+            ) {
                 fight.apply_permanent_states(id);
             }
         }

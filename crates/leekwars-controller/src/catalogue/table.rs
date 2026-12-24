@@ -4,7 +4,7 @@
 use super::{Category, FightFunction, FunctionInfo, Signature, V5, ValueType as T};
 
 /// Every registered fight function, in [`FightFunction`] order.
-pub static FUNCTIONS: [FunctionInfo; 214] = [
+pub static FUNCTIONS: [FunctionInfo; 218] = [
     FunctionInfo {
         function: FightFunction::GetLife,
         name: "getLife",
@@ -4237,6 +4237,70 @@ pub static FUNCTIONS: [FunctionInfo; 214] = [
         cost: 0,
         signatures: &[Signature {
             ret: T::Any,
+            params: &[],
+            keep_null: false,
+        }],
+        max_version: None,
+        v5: V5::Same,
+        deprecated: false,
+        replacement: None,
+        file_argument: false,
+    },
+    FunctionInfo {
+        function: FightFunction::GetAlliedFlag,
+        name: "getAlliedFlag",
+        category: Category::Fight,
+        cost: 15,
+        signatures: &[Signature {
+            ret: T::IntOrNull,
+            params: &[],
+            keep_null: false,
+        }],
+        max_version: None,
+        v5: V5::Same,
+        deprecated: false,
+        replacement: None,
+        file_argument: false,
+    },
+    FunctionInfo {
+        function: FightFunction::GetEnemyFlag,
+        name: "getEnemyFlag",
+        category: Category::Fight,
+        cost: 15,
+        signatures: &[Signature {
+            ret: T::IntOrNull,
+            params: &[],
+            keep_null: false,
+        }],
+        max_version: None,
+        v5: V5::Same,
+        deprecated: false,
+        replacement: None,
+        file_argument: false,
+    },
+    FunctionInfo {
+        function: FightFunction::GetAlliedFlagZone,
+        name: "getAlliedFlagZone",
+        category: Category::Fight,
+        cost: 30,
+        signatures: &[Signature {
+            ret: T::ArrayInt,
+            params: &[],
+            keep_null: false,
+        }],
+        max_version: None,
+        v5: V5::Same,
+        deprecated: false,
+        replacement: None,
+        file_argument: false,
+    },
+    FunctionInfo {
+        function: FightFunction::GetEnemyFlagZone,
+        name: "getEnemyFlagZone",
+        category: Category::Fight,
+        cost: 30,
+        signatures: &[Signature {
+            ret: T::ArrayInt,
             params: &[],
             keep_null: false,
         }],

@@ -4,8 +4,8 @@
 use super::Constant;
 use super::ConstantValue::{Int, Real};
 
-/// The fight constants (462).
-pub static CONSTANTS: [Constant; 462] = [
+/// The fight constants (464).
+pub static CONSTANTS: [Constant; 464] = [
     Constant {
         name: "EFFECT_MODIFIER_STACKABLE",
         value: Int(1),
@@ -988,6 +988,16 @@ pub static CONSTANTS: [Constant; 462] = [
     },
     Constant {
         name: "LAUNCH_TYPE_CIRCLE",
+        value: Int(7),
+        deprecated: false,
+    },
+    Constant {
+        name: "FIGHT_TYPE_CAPTURE_FLAG",
+        value: Int(8),
+        deprecated: false,
+    },
+    Constant {
+        name: "ENTITY_FLAG",
         value: Int(7),
         deprecated: false,
     },

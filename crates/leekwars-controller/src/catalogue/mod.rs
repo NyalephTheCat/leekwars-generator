@@ -639,6 +639,14 @@ pub enum FightFunction {
     GetInventory = 213,
     /// `getCurrentLoadout`.
     GetCurrentLoadout = 214,
+    /// `getAlliedFlag`.
+    GetAlliedFlag = 215,
+    /// `getEnemyFlag`.
+    GetEnemyFlag = 216,
+    /// `getAlliedFlagZone`.
+    GetAlliedFlagZone = 217,
+    /// `getEnemyFlagZone`.
+    GetEnemyFlagZone = 218,
 }
 
 #[cfg(test)]
@@ -651,8 +659,8 @@ mod tests {
             assert_eq!(usize::from(u16::from(f.function)), i + 1, "{}", f.name);
             assert_eq!(FightFunction::by_name(f.name), Some(f.function));
         }
-        assert_eq!(FUNCTIONS.len(), 214);
-        assert_eq!(CONSTANTS.len(), 462);
+        assert_eq!(FUNCTIONS.len(), 218);
+        assert_eq!(CONSTANTS.len(), 464);
     }
 
     #[test]

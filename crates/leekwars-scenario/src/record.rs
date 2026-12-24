@@ -184,7 +184,10 @@ pub fn build(prepared: &Prepared<'_>, out: &FightOutput) -> FightRecord {
     let mut sides: [Side; 2] = Default::default();
     // Chests and turrets are on neither side, as on the site.
     for (fid, e) in spec.entities.iter().enumerate() {
-        if matches!(e.kind, EntityType::Chest | EntityType::Turret) {
+        if matches!(
+            e.kind,
+            EntityType::Chest | EntityType::Turret | leekwars_engine::flag::FLAG
+        ) {
             continue;
         }
         let side = &mut sides[usize::from(prepared.teams[fid] != 0)];
