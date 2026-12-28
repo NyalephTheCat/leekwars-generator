@@ -1,5 +1,7 @@
 //! Areas of effect (§5).
 
+use std::cmp::Ordering;
+
 use leekwars_data::Area;
 
 use super::{AttackGeometry, direction, xy};
@@ -34,7 +36,8 @@ impl<F: Fn(EntityId) -> usize> Roster for F {
 /// Cells of an attack's area, in the exact order of §5 (which fixes the order targets are
 /// processed in).
 ///
-/// - `launch`: the caster's cell at the time of the use (laser direction, first in line);
+/// - `launch`: the caster's cell at the time of the use (laser direction, first in line,
+///   perpendicular line);
 /// - `target`: the targeted cell;
 /// - `caster`: the casting entity, `None` for a LeekScript preview from a cast cell (the
 ///   ENEMIES and ALLIES areas are then empty);
@@ -75,7 +78,11 @@ pub fn area_cells<R: Roster + ?Sized>(
         }
         area => {
             let grid = map.grid();
-            cached_mask(area)
+            let offsets = match area {
+                Area::PerpendicularLine => perpendicular_line(grid, launch, target),
+                _ => cached_mask(area),
+            };
+            offsets
                 .iter()
                 .filter_map(|&(ox, oy)| grid.offset(target, ox, oy))
                 .filter(|&cell| map.is_walkable(cell))
@@ -144,6 +151,18 @@ fn laser_line(map: &Map, attack: &AttackGeometry, launch: CellId, target: CellId
         cells.push(cell);
     }
     cells
+}
+
+/// Offsets of a perpendicular line (§5.8): the target, then its two neighbours across the axis
+/// from the launch cell; the target alone when neither axis is longer.
+fn perpendicular_line(grid: &Grid, launch: CellId, target: CellId) -> &'static [(i32, i32)] {
+    let (lx, ly) = xy(grid, launch);
+    let (tx, ty) = xy(grid, target);
+    match (tx - lx).abs().cmp(&(ty - ly).abs()) {
+        Ordering::Greater => &[(0, 0), (0, -1), (0, 1)],
+        Ordering::Less => &[(0, 0), (-1, 0), (1, 0)],
+        Ordering::Equal => &[(0, 0)],
+    }
 }
 
 /// Entities on the map with their cells, in ascending fight id (§5.6: the registry order).
@@ -539,6 +558,25 @@ mod tests {
     }
 
     #[test]
+    fn perpendicular_line_crosses_the_blow() {
+        let mut map = Map::new();
+        let area = Area::PerpendicularLine;
+        let target = c(X, Y);
+        let from = |map: &Map, dx, dy| offsets(map, area, c(X + dx, Y + dy), target);
+        for side in [-1, 1] {
+            assert_eq!(from(&map, side, 0), [(0, 0), (0, -1), (0, 1)]);
+            assert_eq!(from(&map, 0, side), [(0, 0), (-1, 0), (1, 0)]);
+        }
+        // The longer axis decides; none on a diagonal or on oneself.
+        assert_eq!(from(&map, 3, 1), [(0, 0), (0, -1), (0, 1)]);
+        assert_eq!(from(&map, 1, 1), [(0, 0)]);
+        assert_eq!(from(&map, 0, 0), [(0, 0)]);
+        // As for the masks, cells that are not walkable are left out.
+        block(&mut map, X, Y - 1);
+        assert_eq!(from(&map, 1, 0), [(0, 0), (0, 1)]);
+    }
+
+    #[test]
     fn factors() {
         let grid = Grid::standard();
         let target = c(X, Y);
@@ -549,6 +587,7 @@ mod tests {
         assert_eq!(f(Area::Circle3, 0, 3), 0.3999999999999999);
         assert_eq!(f(Area::Square2, 2, 2), 0.19999999999999996);
         assert_eq!(f(Area::Point, 0, 0), 1.0);
+        assert_eq!(f(Area::PerpendicularLine, 0, 1), 0.8);
         for area in [
             Area::LaserLine,
             Area::FirstInline,

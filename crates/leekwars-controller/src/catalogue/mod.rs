@@ -660,7 +660,7 @@ mod tests {
             assert_eq!(FightFunction::by_name(f.name), Some(f.function));
         }
         assert_eq!(FUNCTIONS.len(), 218);
-        assert_eq!(CONSTANTS.len(), 464);
+        assert_eq!(CONSTANTS.len(), 467);
     }
 
     #[test]

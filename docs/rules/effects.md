@@ -90,9 +90,10 @@ Conventions used below:
 | 63 | DAMAGE_TO_RESISTANCE | passive only, §5 | — |
 | 64 | SUPERINFECTION | §4.3b | no |
 | 65 | RAW_SHACKLE_STRENGTH | §4.9 (raw) | no |
+| 66 | DAMAGE_TO_VITALITY | passive only, §5 | — |
 
 Codes: `Effect.java:17-81`. Factory table (one slot per code, `null` for 33-36, 43, 50, 55, 56,
-58, 63): `Effect.java:112-178`. "Periodic" means the class is one of Heal, Poison, Aftereffect
+58, 63, 66): `Effect.java:112-178`. "Periodic" means the class is one of Heal, Poison, Aftereffect
 (the only subclasses of the periodic base, `PeriodicEffect.java:11`, `EffectHeal.java:7`,
 `EffectPoison.java:8`, `EffectAftereffect.java:8`). Periodicity changes how the duration is
 counted (§6).
@@ -599,6 +600,7 @@ dead. All created effects have caster = target = the owner, item = the weapon, `
 | DAMAGE_TO_ABSOLUTE_SHIELD 34 | direct damage taken (DAMAGE, LIFE_DAMAGE) | RAW_ABSOLUTE_SHIELD | `input × (pv1/100)` | 0 |
 | DAMAGE_TO_STRENGTH 35 | same | RAW_BUFF_STRENGTH | same | 0 |
 | DAMAGE_TO_RESISTANCE 63 | same | RAW_BUFF_RESISTANCE | same | 0 |
+| DAMAGE_TO_VITALITY 66 | same | nothing: max life, see below | same | — |
 | NOVA_DAMAGE_TO_MAGIC 36 | erosion/nova taken | RAW_BUFF_MAGIC | `input × (pv1/100)` | 0 |
 | POISON_TO_SCIENCE 33 | poison damage taken | RAW_BUFF_SCIENCE | `input × (pv1/100)` | 0 |
 | MOVED_TO_MP 50 | moved by someone else | RAW_BUFF_MP | `pv1` | 1 |
@@ -612,6 +614,9 @@ Notes:
 - The hooks fire even with input 0 (e.g. a fully shielded hit): the created effect has value 0
   and is not stored, **but** if the passive is not stackable and has turns, the replacement step
   (§3.2) still removes the previous effect from that weapon.
+- DAMAGE_TO_VITALITY (new in 3.07, `Entity.java:951-955` and `:711-714`, generator `d5b387c`)
+  creates no effect: `gain = jround(input × (pv1/100))`; if `gain > 0`, log the nova vitality
+  action with `gain` and add it to the max life. The current life does not change.
 - CRITICAL_TO_HEAL: only if `life < maxLife`; then **draws one RNG value** as its jet. It runs
   after the use action is logged and before the cast's own jet is drawn (`State.java:1212-1219`,
   `State.java:1276-1282`, `Entity.java:960-969`).

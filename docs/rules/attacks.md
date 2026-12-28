@@ -266,6 +266,7 @@ order matters because it fixes the order in which targets are processed
 | 13 | FIRST_IN_LINE | first entity |
 | 14 | ENEMIES | all enemies |
 | 15 | ALLIES | all allies |
+| 16 | PERPENDICULAR_LINE | across the blow, §5.8 |
 
 ### 5.1 Single cell (`AreaSingleCell.java:18-22`)
 
@@ -347,6 +348,18 @@ mid-fight, > 65 535 entities) would change that order.
 
 The factor is computed per entity from the cell it stood on **when the area was
 evaluated** (start of the use), not after forced moves.
+
+### 5.8 Perpendicular line (`AreaPerpendicularLine.java:28-33`, generator `d5b387c`)
+
+New in Leek Wars 3.07 with the leek saber. With `dx = |target.x − launch.x|` and
+`dy = |target.y − launch.y|`, the offsets from the target cell, in order:
+
+- `dx > dy` (blow along x): (0,0) (0,−1) (0,1);
+- `dy > dx` (blow along y): (0,0) (−1,0) (1,0);
+- `dx = dy` (exact diagonal, or oneself): (0,0) only.
+
+Cells off the map or not walkable are skipped, as in §5.2. The attenuation is the usual one
+(§5.7): 0.8 on both sides.
 
 ---
 

@@ -10,10 +10,6 @@ use crate::fight::Fight;
 use crate::grid::CellId;
 use crate::map::EntityId;
 
-/// `FIGHT_TYPE_CAPTURE_FLAG`.
-pub const CAPTURE_FLAG: FightType = FightType::Other(8);
-/// `ENTITY_FLAG`.
-pub const FLAG: EntityType = EntityType::Other(7);
 /// Start cells of the flags, by engine team.
 pub const HOMES: [CellId; 2] = [CellId(317), CellId(295)];
 /// Radius of a zone, in cells.
@@ -29,12 +25,12 @@ impl Fight<'_> {
             .members
             .iter()
             .copied()
-            .find(|&m| self.entity(m).kind == FLAG)
+            .find(|&m| self.entity(m).kind == EntityType::Flag)
     }
 
     /// The cells of a team's zone (empty outside capture the flag).
     pub fn flag_zone(&self, team: usize) -> Vec<CellId> {
-        if self.fight_type != CAPTURE_FLAG || team > 1 {
+        if self.fight_type != FightType::CaptureFlag || team > 1 {
             return Vec::new();
         }
         let grid = self.map.grid();
@@ -45,7 +41,7 @@ impl Fight<'_> {
 
     /// Ends the fight when a flag stands in the other team's zone.
     pub(crate) fn check_capture(&mut self) {
-        if self.fight_type != CAPTURE_FLAG || self.captured.is_some() {
+        if self.fight_type != FightType::CaptureFlag || self.captured.is_some() {
             return;
         }
         for (team, &home) in HOMES.iter().enumerate() {

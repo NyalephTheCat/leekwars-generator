@@ -557,7 +557,7 @@ impl<'c> Fight<'c> {
 
     fn die(&mut self, id: EntityId) {
         self.entity_mut(id).life = 0;
-        if self.fight_type == crate::flag::CAPTURE_FLAG && !self.entity(id).summon {
+        if self.fight_type == FightType::CaptureFlag && !self.entity(id).summon {
             let turn = self.order.turn();
             self.fallen.push((id, turn));
         }

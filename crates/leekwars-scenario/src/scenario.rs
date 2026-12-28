@@ -660,7 +660,7 @@ impl Scenario {
                 teams.push(t);
                 entities.push(EntitySpec {
                     real_id: id,
-                    kind: leekwars_engine::flag::FLAG,
+                    kind: EntityType::Flag,
                     team: t,
                     level: 1,
                     name: "flag".to_owned(),

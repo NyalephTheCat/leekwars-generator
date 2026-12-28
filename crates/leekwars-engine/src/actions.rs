@@ -685,7 +685,7 @@ impl Fight<'_> {
         let entity = self.entity(id);
         let states: Vec<EntityState> = if entity.kind == EntityType::Turret {
             vec![EntityState::Static]
-        } else if entity.kind == crate::flag::FLAG {
+        } else if entity.kind == EntityType::Flag {
             vec![EntityState::Invincible]
         } else if let Some(t) = entity.summon_template.and_then(|t| self.catalog.summon(t)) {
             t.states.clone()

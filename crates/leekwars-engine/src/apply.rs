@@ -214,11 +214,7 @@ impl Fight<'_> {
                 )
                 .max(0);
                 if self.has_state(t, EntityState::Unhealable) {
-                    self.log(Action::NovaVitality {
-                        entity: fid(t),
-                        amount: i64::from(e.value),
-                    });
-                    self.entity_mut(t).max_life += e.value;
+                    self.gain_max_life(t, e.value);
                 } else {
                     self.log(Action::BoostVitality {
                         entity: fid(t),
@@ -233,11 +229,7 @@ impl Fight<'_> {
                 e.value = jround(
                     Self::roll(e) * (1.0 + f64::from(self.s(c, S::Science)) / 100.0) * e.aoe * crit,
                 );
-                self.log(Action::NovaVitality {
-                    entity: fid(t),
-                    amount: i64::from(e.value),
-                });
-                self.entity_mut(t).max_life += e.value;
+                self.gain_max_life(t, e.value);
             }
             T::NovaDamage => {
                 let mut d = Self::roll(e)
@@ -412,6 +404,37 @@ impl Fight<'_> {
         self.passive(id, EffectType::DamageToAbsoluteShield, value);
         self.passive(id, EffectType::DamageToStrength, value);
         self.passive(id, EffectType::DamageToResistance, value);
+        self.damage_to_vitality(id, value);
+    }
+
+    /// DAMAGE_TO_VITALITY passives: a share of the direct damage taken goes to the max life,
+    /// at once and without healing (no effect is created).
+    fn damage_to_vitality(&mut self, id: EntityId, damage: i32) {
+        if !self.entity(id).is_alive() {
+            return;
+        }
+        let catalog = self.catalog;
+        for i in 0..self.entity(id).weapons.len() {
+            let Some(attack) = catalog.weapon(self.entity(id).weapons[i]) else {
+                continue;
+            };
+            let passives = attack.passives.iter();
+            for p in passives.filter(|p| p.kind == EffectType::DamageToVitality) {
+                let gain = jround(f64::from(damage) * (p.value1 / 100.0));
+                if gain > 0 {
+                    self.gain_max_life(id, gain);
+                }
+            }
+        }
+    }
+
+    /// More max life without healing.
+    fn gain_max_life(&mut self, id: EntityId, value: i32) {
+        self.log(Action::NovaVitality {
+            entity: fid(id),
+            amount: i64::from(value),
+        });
+        self.entity_mut(id).max_life += value;
     }
 
     fn apply_life_damage(&mut self, e: &mut EffectInstance) {

@@ -4,8 +4,8 @@
 use super::Constant;
 use super::ConstantValue::{Int, Real};
 
-/// The fight constants (464).
-pub static CONSTANTS: [Constant; 464] = [
+/// The fight constants (467).
+pub static CONSTANTS: [Constant; 467] = [
     Constant {
         name: "EFFECT_MODIFIER_STACKABLE",
         value: Int(1),
@@ -399,6 +399,11 @@ pub static CONSTANTS: [Constant; 464] = [
     Constant {
         name: "EFFECT_RAW_SHACKLE_STRENGTH",
         value: Int(65),
+        deprecated: false,
+    },
+    Constant {
+        name: "EFFECT_DAMAGE_TO_VITALITY",
+        value: Int(66),
         deprecated: false,
     },
     Constant {
@@ -957,6 +962,11 @@ pub static CONSTANTS: [Constant; 464] = [
         deprecated: false,
     },
     Constant {
+        name: "AREA_PERPENDICULAR_LINE",
+        value: Int(16),
+        deprecated: false,
+    },
+    Constant {
         name: "LAUNCH_TYPE_LINE",
         value: Int(1),
         deprecated: false,
@@ -1339,6 +1349,11 @@ pub static CONSTANTS: [Constant; 464] = [
     Constant {
         name: "WEAPON_FIREWORK",
         value: Int(626),
+        deprecated: false,
+    },
+    Constant {
+        name: "WEAPON_LEEK_SABER",
+        value: Int(651),
         deprecated: false,
     },
     Constant {
