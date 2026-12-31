@@ -186,7 +186,7 @@ pub fn build(prepared: &Prepared<'_>, out: &FightOutput) -> FightRecord {
     for (fid, e) in spec.entities.iter().enumerate() {
         if matches!(
             e.kind,
-            EntityType::Chest | EntityType::Turret | leekwars_engine::flag::FLAG
+            EntityType::Chest | EntityType::Turret | EntityType::Flag
         ) {
             continue;
         }

@@ -893,8 +893,8 @@ dependencies = [
 
 [[package]]
 name = "leekwars-data"
-version = "0.1.2"
-source = "git+https://github.com/NyalephTheCat/leekwars-core?tag=v0.1.2#5b02f6f3c2f9d1bd1fc674d2ff16ea51cfcf8931"
+version = "0.1.4"
+source = "git+https://github.com/NyalephTheCat/leekwars-core?rev=3a1532c5f03b53f284691deca18005348e519c43#3a1532c5f03b53f284691deca18005348e519c43"
 dependencies = [
  "bitflags 2.13.2",
  "jiff",
@@ -919,8 +919,8 @@ dependencies = [
 
 [[package]]
 name = "leekwars-fightlog"
-version = "0.1.2"
-source = "git+https://github.com/NyalephTheCat/leekwars-core?tag=v0.1.2#5b02f6f3c2f9d1bd1fc674d2ff16ea51cfcf8931"
+version = "0.1.4"
+source = "git+https://github.com/NyalephTheCat/leekwars-core?rev=3a1532c5f03b53f284691deca18005348e519c43#3a1532c5f03b53f284691deca18005348e519c43"
 dependencies = [
  "jiff",
  "leekwars-data",
